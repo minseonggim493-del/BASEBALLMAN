@@ -5296,12 +5296,77 @@ function runAllStarEvent() {
     '전반기 열기를 잇는 ' + lg.year + ' 프로야구 올스타전에서 ' + winSide + '가(이) 드림 ' + dr + ' : ' + nr + ' 나눔으로 승리했다. 미스터 올스타(MVP)는 ' + lg.allStar.mvpTeam + ' ' + lg.allStar.mvpName + '이(가) 차지했다.' + (userStars.length ? ' 우리 구단에서는 ' + userStars.join('·') + ' 선수가 출전했다.' : ''),
     '팬 반응: "역시 올스타전 꿀잼 ㅋㅋ" / "우리 팀 선수 사기 충전 완료!"', true);
 }
+var GM_RP_EVENTS = [
+  {
+    id: 'press_slump', tag: '🎙️ 긴급 기자회견', title: '연패·타선 침체 관련 기자단 질의',
+    desc: '경기 후 기자회견에서 취재진이 "단장으로서 현 전력과 감독 기용에 문제가 있다고 보십니까?"라고 날카롭게 물었습니다.',
+    opts: [
+      { label: '감독·선수단 전폭 신뢰 표명', trait: 'care', fan: 3, trust: -1, morale: 4, cash: 0, msg: '현장에 힘을 실어 주자 선수단 분위기가 빠르게 살아났습니다.' },
+      { label: '"데이터 기반 보강·조정 검토 중" 원론 답변', trait: 'biz', fan: 1, trust: 3, morale: 0, cash: 0, msg: '차분한 대응으로 모그룹과 언론의 불필요한 동요를 막았습니다.' },
+      { label: '"실력 없으면 2군행, 트레이드도 불사" 강경 발언', trait: 'bold', fan: 5, trust: 2, morale: -3, cash: 0, msg: '단호한 승부수 발언에 팬 여론이 달아올랐지만 선수단은 긴장했습니다.' }
+    ]
+  },
+  {
+    id: 'locker_mood', tag: '🏟️ 라커룸 보고', title: '베테랑과 젊은 선수 간 훈련 분위기 온도차',
+    desc: '수석코치가 "요즘 라커룸에서 고참급과 20대 주전들의 훈련 강도를 두고 미묘한 신경전이 있습니다"라고 보고했습니다.',
+    opts: [
+      { label: '단장 사비(2억)로 팀 회식·격려 자리 마련', trait: 'care', fan: 2, trust: 0, morale: 7, cash: -2, msg: '솔직한 대화 자리 이후 라커룸 분위기가 한층 부드러워졌습니다.' },
+      { label: '코칭스태프에 원칙대로 기용·규율 일임', trait: 'biz', fan: 0, trust: 3, morale: -1, cash: 0, msg: '프런트 불개입 원칙을 지켜 감독의 권한을 세워 줬습니다.' },
+      { label: '주장단·고참 직접 불러 성적 책임 강조', trait: 'bold', fan: 2, trust: 2, morale: 2, cash: 0, msg: '긴장감 속에 팀이 다시 원팀으로 뭉쳤습니다.' }
+    ]
+  },
+  {
+    id: 'group_call', tag: '🏢 모그룹 임원 호출', title: '구단주 측 "관중·성적 동반 반등 대책 요구"',
+    desc: '모그룹 지원실장이 전화를 걸어 "시즌 중반인데 팬덤 열기와 성적 모두 더 끌어올릴 카드가 필요해 보입니다"라고 압박했습니다.',
+    opts: [
+      { label: '예산 3억 추가 끌어와 팬 이벤트·굿즈 강화', trait: 'bold', fan: 6, trust: -2, morale: 2, cash: 3, msg: '과감한 예산 요구로 홈경기 팬 이벤트 예산을 확보했습니다.' },
+      { label: '중장기 육성·연봉 효율 지표 보고서로 설득', trait: 'biz', fan: -1, trust: 6, morale: 0, cash: 0, msg: '구단 수뇌부가 재무 건전성과 리빌딩 로드맵에 수긍했습니다.' },
+      { label: '현장 선수단 휴식·컨디션 관리 우선 요청', trait: 'care', fan: 2, trust: -1, morale: 4, cash: 0, msg: '단장의 현장 보호에 선수들이 고마워합니다.' }
+    ]
+  },
+  {
+    id: 'star_talk', tag: '⚾ 간판선수 면담 요청', title: '주전 핵심 선수의 타순·역할 불만',
+    desc: '팀 내 핵심 타자가 단장실 문을 두드리며 "요즘 타격감이 떨어졌는데 타순 조정이나 면담이 필요할 것 같습니다"라고 말했습니다.',
+    opts: [
+      { label: '고충 경청 후 "팀 중심은 너다" 격려', trait: 'care', fan: 1, trust: 0, morale: 5, cash: 0, msg: '진심 어린 면담으로 선수가 마음을 다잡았습니다.' },
+      { label: '"출전·타순은 감독 고유 권한" 선 긋기', trait: 'biz', fan: 0, trust: 3, morale: -2, cash: 0, msg: '원칙적인 선 긋기로 프런트·현장 질서를 지켰습니다.' },
+      { label: '"이겨내면 시즌 후 연봉 협상에서 보상" 약속', trait: 'bold', fan: 3, trust: 1, morale: 6, cash: 0, msg: '강한 동기부여에 선수의 눈빛이 달라졌습니다.' }
+    ]
+  },
+  {
+    id: 'fan_forum', tag: '📣 팬 간담회', title: '서포터즈 대표단의 구단 운영 공개 질의',
+    desc: '팬 대표단이 "트레이드 방향과 유망주 육성 계획을 직접 듣고 싶다"며 단장과의 간담회를 요청했습니다.',
+    opts: [
+      { label: '직접 나가 팬들과 2시간 솔직 소통', trait: 'care', fan: 7, trust: 1, morale: 1, cash: 0, msg: '진솔한 소통에 팬 커뮤니티 반응이 크게 호전됐습니다.' },
+      { label: '구단 공식 입장문으로 정제된 메시지 발표', trait: 'biz', fan: 2, trust: 3, morale: 0, cash: 0, msg: '불필요한 말실수 없이 깔끔하게 입장 정리를 마쳤습니다.' },
+      { label: '"올 시즌 반드시 가을야구 간다" 공약 선언', trait: 'bold', fan: 8, trust: -2, morale: 3, cash: 0, msg: '화끈한 공약에 홈팬들이 열광했습니다!' }
+    ]
+  }
+];
+function maybeTriggerGmEvent() {
+  var lg = S.league;
+  if (!lg || lg.phase !== 'regular') return;
+  var r = lg.round || 0;
+  if (r < 30 || r >= 140) return;
+  if (r - (lg.rpLastRound || 0) < 30) return;
+  if (typeof openModal !== 'function' || typeof document === 'undefined' || !document.body) return;
+  if (typeof UI !== 'undefined' && UI.modal) return;
+  lg.rpLastRound = r;
+  var done = lg.rpDone || (lg.rpDone = []);
+  var pool = GM_RP_EVENTS.filter(function (e) { return done.indexOf(e.id) === -1; });
+  if (!pool.length) { done.length = 0; pool = GM_RP_EVENTS.slice(); }
+  var ev = pool[rint(0, pool.length - 1)];
+  done.push(ev.id);
+  persist('league');
+  openModal({ type: 'gmEvent', ev: ev });
+}
 function onRoundAdvanced(n) {
   gainScoutRounds(n);
   simFuturesRound();
   var r = S.league.round;
   if (r >= 72 && r < 144 && S.league.allStarYear !== S.league.year) { try { runAllStarEvent(); } catch (e) {} }
   if (r >= FOSTER_REG_ROUND && (r === FOSTER_REG_ROUND || r % 12 === 0)) { try { aiFosterPromotions(); } catch (e) {} }
+  try { maybeTriggerGmEvent(); } catch (e) {}
   if (r === ENTRY_EXP_ROUND) {
     addArt('league', '[공지]', '확대 엔트리 시행 — 1군 등록 33명·출장 31명', '8월 25일 이후 확대 엔트리가 적용된다. 각 구단은 1군 등록 인원을 33명까지 늘릴 수 있다(경기 출장 31명).', '');
   }
@@ -5639,7 +5704,25 @@ function resetTeamMeta() {
 function extraName(prefix) { return prefix; }
 
 
-function startNewGame(teamId, mode) {
+var GM_BGS = [
+  { id: 'data', label: '📊 데이터 분석가', desc: '팬 여론 +5 · 분석가형 시작', trait: 'biz' },
+  { id: 'player', label: '⚾ 전직 선수', desc: '1군 선수단 사기 +6 · 덕장형 시작', trait: 'care' },
+  { id: 'scout', label: '🔍 스카우트 출신', desc: '스카우트 포인트 +30 · 승부사 시작', trait: 'bold' },
+  { id: 'group', label: '🏢 모그룹 파견', desc: '구단 예산 +10억 · 신뢰도 +10', trait: 'biz' }
+];
+function gmTitleText() {
+  var lg = S.league || {};
+  var tr = lg.gmTraits || { biz: 0, care: 0, bold: 0 };
+  var bgObj = GM_BGS.filter(function (x) { return x.id === (lg.gmBg || 'data'); })[0] || GM_BGS[0];
+  var style = '⚖️ 균형 잡힌 프런트';
+  if (tr.care >= tr.biz && tr.care >= tr.bold && tr.care > 0) style = '🤝 덕장형 단장';
+  else if (tr.bold >= tr.biz && tr.bold >= tr.care && tr.bold > 0) style = '🔥 승부사 단장';
+  else if (tr.biz > 0) style = (lg.gmBg === 'data' ? '📊 데이터 전략가' : '💼 냉철한 비즈니스맨');
+  return bgObj.label + ' · ' + style;
+}
+
+
+function startNewGame(teamId, mode, bgId) {
   _rng = Math.random;
   var gen = generateLeaguePlayers();
   S.players = gen.players;
@@ -5665,7 +5748,8 @@ function startNewGame(teamId, mode) {
     schedule: genSchedule(ids), nid: gen.nextId, finalRank: null, awards: null, po: null,
     prevRank: clone(프로야구_2025_FINAL_RANK), prevRankYear: 2025,
     pickOwners: initPickOwners(), teamMeta: resetTeamMeta(), history: [], mgrCands: null,
-    mgrInterview: null, poChampSeen: false, mgrHomageVer: (typeof HOMAGE_MGR_VER === 'number' ? HOMAGE_MGR_VER : 1)
+    mgrInterview: null, poChampSeen: false, mgrHomageVer: (typeof HOMAGE_MGR_VER === 'number' ? HOMAGE_MGR_VER : 1),
+    gmBg: bgId || 'data', gmTraits: { biz: 0, care: 0, bold: 0 }, rpLastRound: 0, rpDone: []
   };
   S.league.rec = newRec();
   teams.forEach(function (t) {
@@ -5677,6 +5761,15 @@ function startNewGame(teamId, mode) {
   S.teamCfg = defaultTeamCfg(teamId);
   S.season = { bat: {}, pit: {}, bat2: {}, pit2: {} };
   S.scout = { pts: 36, amateurs: genAmateurClass(2027), foreignPool: genForeignPool(2026), asiaPool: genAsiaPool(2026) };
+  // 단장 출신 보너스 적용
+  var ut0 = teams.filter(function (t) { return t.id === teamId; })[0];
+  var bg0 = S.league.gmBg;
+  if (bg0 === 'data' && ut0) { ut0.fanMood = clamp(ut0.fanMood + 5, 0, 100); S.league.gmTraits.biz += 1; }
+  else if (bg0 === 'player') {
+    S.players.forEach(function (p) { if (p.team === teamId && p.lvl === 1) p.morale = clamp((p.morale || 65) + 6, 0, 100); });
+    S.league.gmTraits.care += 1;
+  } else if (bg0 === 'scout') { S.scout.pts += 30; S.league.gmTraits.bold += 1; }
+  else if (bg0 === 'group' && ut0) { ut0.cashAdj += 10; ut0.groupTrust = clamp(ut0.groupTrust + 10, 0, 100); S.league.gmTraits.biz += 1; }
   S.news = [];
   S.off = null; S.live = null; S.meet = null;
   addArt('league', '[시즌 개막]', '2026 프로야구 리그 개막… ' + teamFullName(teamId) + ', 새 단장 체제 출범',
@@ -9622,7 +9715,8 @@ function homeNextGameCard() {
   var opp = getDef(ps.oppTid);
   var up = P.get(ps.user), op = P.get(ps.opp);
   var liveBusy = !!S.live;
-  var html = '<div class="board-card">' +
+  var gmBar = (typeof gmTitleText === 'function') ? '<div class="tiny" style="margin-bottom:6px;color:var(--accent);font-weight:700">단장 프로필 · ' + esc(gmTitleText()) + '</div>' : '';
+  var html = gmBar + '<div class="board-card">' +
     '<div class="bc-top"><span>다음 경기 · ' + (ng.round + 1) + '경기 / 144</span><span>' + (ng.userHome ? '홈 경기' : '원정 경기') + '</span></div>' +
     '<div class="bc-match">' +
     '<div class="bc-side"><div class="bc-abbr">' + (ng.userHome ? esc(myT.short) : esc(opp.short)) + '</div><div class="bc-sub">' + (ng.userHome ? esc(up ? up.name : '-') : esc(op ? op.name : '-')) + ' 선발</div></div>' +
@@ -10496,13 +10590,35 @@ function modalConfirm(m) {
 }
 function modalTeamIntro(m) {
   var d = getDef(m.tid);
+  var curBg = (typeof UI !== 'undefined' && UI.gmBg) || 'data';
+  var bgHtml = '';
+  if (typeof GM_BGS !== 'undefined') {
+    bgHtml = '<div class="h3 mt12">단장 출신 선택 (취임 특전)</div><div class="seg mt6" style="display:grid;grid-template-columns:1fr 1fr;gap:6px">';
+    GM_BGS.forEach(function (b) {
+      var on = (curBg === b.id);
+      bgHtml += '<button type="button" class="btn sm' + (on ? ' key' : '') + '" data-a="pickGmBg" data-bg="' + b.id + '" style="text-align:left;padding:8px">' +
+        '<div><b>' + esc(b.label) + '</b></div><div class="tiny" style="opacity:.85">' + esc(b.desc) + '</div></button>';
+    });
+    bgHtml += '</div>';
+  }
   var body = '<div class="flex g10"><span class="tc-badge" style="width:54px;height:54px;border-radius:16px;background:' + d.c + ';color:' + d.on + ';display:flex;align-items:center;justify-content:center;font-family:Do Hyeon,Pretendard;font-size:19px">' + esc(d.short) + '</span>' +
     '<div class="grow"><div class="h2">' + esc(d.city + ' ' + d.name) + '</div><div class="tiny mt4">팀 컬러 ' + d.c + '</div></div></div>' +
     '<div class="small mt8">' + esc(d.desc) + '</div>' +
     '<div class="grade-row mt8">' + teamGradeHtml(d) + '</div>' +
-    '<div class="tiny mt8">· 모기업 지원 성향: ' + (d.ratio <= 0.85 ? '적극적 (예산 여유)' : d.ratio <= 0.89 ? '보통' : '긴축') + ' · 유망주 뎁스: ' + d.depth + '<br>· 첫 시즌 시작 연봉 예산은 선수단 연봉에 따라 자동 산정됩니다. 경쟁균형세 상한은 ' + fmtWon(cbtCapFor(2026)) + '.</div>';
+    '<div class="tiny mt8">· 모기업 지원 성향: ' + (d.ratio <= 0.85 ? '적극적 (예산 여유)' : d.ratio <= 0.89 ? '보통' : '긴축') + ' · 유망주 뎁스: ' + d.depth + '<br>· 첫 시즌 시작 연봉 예산은 선수단 연봉에 따라 자동 산정됩니다. 경쟁균형세 상한은 ' + fmtWon(cbtCapFor(2026)) + '.</div>' + bgHtml;
   var foot = '<button type="button" class="btn" data-a="closeModal">취소</button><button type="button" class="btn key" data-a="startGame" data-tid="' + d.id + '">이 구단 단장 취임</button>';
   return { title: '구단 소개', body: body, foot: foot };
+}
+function modalGmEvent(m) {
+  var ev = m.ev;
+  var body = '<div class="tag">' + esc(ev.tag) + '</div><div class="h2 mt6">' + esc(ev.title) + '</div>' +
+    '<div class="small mt8" style="line-height:1.55">' + esc(ev.desc) + '</div>' +
+    '<div class="col g6 mt12">';
+  ev.opts.forEach(function (o, idx) {
+    body += '<button type="button" class="btn" style="text-align:left;padding:10px 12px" data-a="gmEventPick" data-id="' + esc(ev.id) + '" data-idx="' + idx + '">' + esc(o.label) + '</button>';
+  });
+  body += '</div>';
+  return { title: '단장실 돌발 상황', body: body, foot: '<button type="button" class="btn" data-a="closeModal">나중에 결정</button>' };
 }
 function batSeasonHtml(pid, isFut) {
   var map = isFut ? (S.season.bat2 || {}) : S.season.bat;
@@ -11158,7 +11274,7 @@ function modalCoachMove(m) {
   return { title: '보직 변경', body: body, foot: '<button type="button" class="btn" data-a="closeModal">닫기</button>' };
 }
 var MODAL_RENDER = {
-  confirm: modalConfirm, teamIntro: modalTeamIntro, player: modalPlayer, simRes: modalSimRes,
+  confirm: modalConfirm, teamIntro: modalTeamIntro, gmEvent: modalGmEvent, player: modalPlayer, simRes: modalSimRes,
   coachFire: modalCoachFire, coachHire: modalCoachHire, coachRolePick: modalCoachRolePick, coachMove: modalCoachMove,
   lineupSlot: modalLineupSlot, lineupBenchPick: modalLineupBenchPick, lineup2Slot: modalLineup2Slot, rot2Slot: modalRot2Slot, rotSlot: modalRotSlot, bullSlot: modalBullSlot, callupFull: modalCallupFull,
   scoutAmateur: modalScoutAmateur, signForeignConfirm: modalSignForeignConfirm, tradeResult: modalTradeResult, tradeTalk: modalTradeTalk,
@@ -11483,8 +11599,34 @@ var ACTIONS = {
     UI.startMode = (ds.mode === 'lite') ? 'lite' : 'real';
     render();
   },
+  pickGmBg: function (ds) {
+    UI.gmBg = ds.bg || 'data';
+    if (UI.modal && UI.modal.type === 'teamIntro') renderModal();
+    else render();
+  },
+  gmEventPick: function (ds) {
+    var ev = (typeof GM_RP_EVENTS !== 'undefined') ? GM_RP_EVENTS.filter(function (e) { return e.id === ds.id; })[0] : null;
+    if (!ev) { closeModal(); return; }
+    var opt = ev.opts[+ds.idx || 0];
+    if (!opt) { closeModal(); return; }
+    var t = userTeamObj();
+    if (t) {
+      t.fanMood = clamp((t.fanMood || 60) + (opt.fan || 0), 0, 100);
+      t.groupTrust = clamp((t.groupTrust || 58) + (opt.trust || 0), 0, 100);
+      if (opt.cash) t.cashAdj = round1((t.cashAdj || 0) + opt.cash);
+    }
+    if (opt.morale) {
+      S.players.forEach(function (p) { if (p.team === S.league.userTeam && p.lvl === 1) p.morale = clamp((p.morale || 65) + opt.morale, 0, 100); });
+    }
+    if (!S.league.gmTraits) S.league.gmTraits = { biz: 0, care: 0, bold: 0 };
+    if (opt.trait) S.league.gmTraits[opt.trait] = (S.league.gmTraits[opt.trait] || 0) + 1;
+    addArt('league', '[단장실]', teamFullName(S.league.userTeam) + ' 단장, "' + opt.label + '" 결단', opt.msg, '', true);
+    persist('league', 'players', 'news');
+    closeModal(); render();
+    toast(opt.msg);
+  },
   startGame: function (ds) {
-    startNewGame(ds.tid, UI.startMode || 'real');
+    startNewGame(ds.tid, UI.startMode || 'real', UI.gmBg || 'data');
     UI.tab = 'home'; UI.sub = {}; uiSave();
     closeModal(); render(); toast('단장 취임! 2026 시즌을 시작합니다');
   },
