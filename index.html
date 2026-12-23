@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>더 프런트: 야구단 단장 시뮬</title>
+<title>프로야구 GM 2026</title>
 <style>
 /*
   이 페이지가 될 수 있는 것 셋:
@@ -386,7 +386,7 @@ textarea.field { min-height: 120px; font-family: 'JetBrains Mono', ui-monospace,
 
 'use strict';
 /* =========================================================================
-   더 프런트: 야구단 단장 시뮬 — 코어 (상수, 유틸, 저장)
+   프로야구 GM 2026 — 코어 (상수, 유틸, 저장)
    ========================================================================= */
 var APP_VER = '0.1.0';
 var LS = {
@@ -8580,7 +8580,7 @@ function teamGradeHtml(d) {
 }
 function renderTeamSelect() {
   var md = UI.startMode || 'real';
-  var html = '<div class="hero"><div class="h1">더 프런트</div>' +
+  var html = '<div class="hero"><div class="h1">프로야구 GM 2026</div>' +
     '<div class="small mt4">야구단 단장 시뮬레이터 v' + APP_VER + ' · 2026 프로야구 규약 반영</div>' +
     '<p class="small mt8">10개 구단 중 당신의 구단을 고르세요. 단장이 되어 144경기 정규시즌, 가을야구, 그리고 스토브리그까지 직접 운영합니다.</p>' +
     '<div class="seg mt8"><button type="button" class="chip' + (md === 'lite' ? ' on' : '') + '" data-a="pickStartMode" data-mode="lite">간편 모드 (입문)</button>' +
@@ -9397,7 +9397,7 @@ function renderOps() {
   }
   if (sub === 'set') {
     var curMode = isLiteMode() ? 'lite' : 'real';
-    html += '<div class="card"><div class="h2">설정</div><div class="small mt8">더 프런트: 야구단 단장 시뮬 v' + APP_VER + ' — 프로야구 10개 구단 기반 단장(GM) 체험 게임.</div>' +
+    html += '<div class="card"><div class="h2">설정</div><div class="small mt8">프로야구 GM 2026 v' + APP_VER + ' — 프로야구 10개 구단 기반 단장(GM) 체험 게임.</div>' +
       '<div class="tiny mt8">진행 상황은 이 기기의 저장소에 기능별로 나뉘어 저장되며, 탭·면담 같은 행동을 할 때만 저장됩니다.</div></div>';
     html += '<div class="card tight"><div class="flex between"><div><div class="h3">플레이 모드 · ' + (curMode === 'lite' ? '간편 모드' : '리얼 모드') + '</div><div class="tiny mt4">' + (curMode === 'lite' ? '사치세(CBT) 면제 · FA 보상선수 생략 · 육성선수 즉시 등록 가능' : '프로야구 경쟁균형세 · FA 보호선수 보상 · 육성선수 5월 1일 규정 적용') + '</div></div>' +
       '<button type="button" class="btn sm key" data-a="toggleGameMode">' + (curMode === 'lite' ? '리얼 모드로 전환' : '간편 모드로 전환') + '</button></div></div>';
@@ -10724,9 +10724,9 @@ var ACTIONS = {
         ctx.fillText((i + 1) + '위  ' + (td.city ? td.city + ' ' + td.name : td.name) + '   ' + x.w + '승 ' + x.l + '패', 70, 765 + i * 52);
       });
       ctx.fillStyle = '#64748b'; ctx.font = '24px sans-serif';
-      ctx.fillText('더 프런트 : 야구단 단장 시뮬레이터', 56, 1065);
+      ctx.fillText('프로야구 GM 2026 : 야구단 단장 시뮬레이터', 56, 1065);
       var a = document.createElement('a');
-      a.download = 'the-front-' + lg.year + '-' + tid + '.png';
+      a.download = 'pro-baseball-gm-2026-' + lg.year + '-' + tid + '.png';
       a.href = cv.toDataURL('image/png');
       a.click();
       toast('시즌 성적 카드를 저장했습니다');
@@ -11110,7 +11110,7 @@ var ACTIONS = {
       var blob = new Blob([txt], { type: 'application/json' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
-      a.href = url; a.download = 'front-office-kbo-' + S.league.year + '-r' + S.league.round + '.json';
+      a.href = url; a.download = 'pro-baseball-gm-2026-' + S.league.year + '-r' + S.league.round + '.json';
       document.body.appendChild(a); a.click();
       setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 800);
       toast('파일로 저장했습니다');
