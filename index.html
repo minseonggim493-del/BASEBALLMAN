@@ -105,6 +105,7 @@ html[data-wide] .app { max-width: 760px; }
   display: flex; align-items: center; gap: 10px;
   min-height: 56px;
 }
+.topbar[hidden], .tabbar[hidden] { display: none; }
 .topbar .badge {
   flex: none; width: 42px; height: 42px; border-radius: 12px;
   background: var(--team); color: var(--team-on);
@@ -571,7 +572,7 @@ function loadAll() {
   try {
     if (Array.isArray(S.players)) {
       S.players.forEach(function (p) {
-        if (p && (p.rookie || 0) > 0 && (p.yrs || 1) > 1 && !(p.bonus > 0) && !p.foreign && !p.faContract) {
+        if (p && (p.rookie || 0) > 0 && (p.yrs || 1) > 1 && !(p.bonus > 0) && !p.foreign && !p.faContract && !p.multiTerm) {
           p.yrs = 1; p.multiTerm = false;
         }
         if (p && p.name === '노시한' && S.league && S.league.year >= 2027 && (p.sal || 0) <= 10.5 && (p.yrs || 0) >= 10) {
@@ -837,10 +838,11 @@ function contractKindOf(p) {
   if (!p) return 'none';
   if (p.foster) return 'foster';
   if (p.foreign) return 'foreign';
-  if ((p.faLeft || 0) === 1) return 'faSoon';
+  /* FA 계약·비FA 다년계약을 FA 잔여 연수(faLeft)보다 먼저 판정 —
+     10+3년처럼 장기 계약을 묶어 faLeft가 1년 이하가 돼도 계약 기간 중에는 'FA 예정'이 아니라 '다년계약'으로 보여야 한다. */
   if (p.faContract) return (p.yrs || 0) <= 1 ? 'faEnd' : 'faContract';
-  if ((p.faLeft || 0) <= 0) return 'faSoon';
-  if (p.multiTerm && (p.yrs || 0) <= 1) return 'multiEnd';
+  if (p.multiTerm) return (p.yrs || 0) <= 1 ? 'multiEnd' : 'multi';
+  if ((p.faLeft || 0) <= 1) return 'faSoon';
   if ((p.yrs || 0) <= 1) return 'annual';
   return 'multi';
 }
@@ -3786,6 +3788,8 @@ function maybeTriggerGmEvent() {
 }
 function onRoundAdvanced(n) {
   gainScoutRounds(n);
+  /* 1군 등록일수 누적 — 정규시즌 라운드(경기) 진행마다 1군 로스터 선수만 190/144일씩 가산 */
+  if (S.league && S.league.phase === 'regular') accrueRegDays(n);
   simFuturesRound();
   var r = S.league.round;
   if (r >= 72 && r < 144 && S.league.allStarYear !== S.league.year) { try { runAllStarEvent(); } catch (e) {} }
@@ -4151,6 +4155,33 @@ var DRAFT_TRIGGER_ROUND = 128;    // 정규시즌 128경기(9월 중순) 무렵 
 var DRAFT_AUTO_FROM_ROUND = 4;    // 4라운드 이후부터 '남은 라운드 자동 지명' 허용
 var FA_SEASONS_HS = 8;            // 고졸 FA 자격 8시즌
 var FA_SEASONS_UNI = 7;           // 대졸 FA 자격 7시즌
+var FA_SERVICE_DAYS = 145;        // 프로야구 규약: 1군 등록일수 145일 이상 → 1시즌 서비스타임 인정
+var REG_DAYS_PER_ROUND = 190 / 144; // 정규시즌 144경기 ≈ 190일 환산(경기당 약 1.32일)
+/* 정규시즌 라운드 진행마다 1군 로스터 선수(국내 정식선수 · 1군 lvl===1)의 등록일수를 누적.
+   2군(lvl===2)·육성·군복무·외국인은 등록일수가 늘지 않는다. */
+function accrueRegDays(rounds) {
+  var inc = Math.round(rounds * REG_DAYS_PER_ROUND * 100) / 100;
+  var i, p;
+  for (i = 0; i < S.players.length; i++) {
+    p = S.players[i];
+    if (!p || !p.team) continue;
+    if (p.foreign || p.foster || isServing(p)) continue;
+    if (p.lvl !== 1) continue;
+    p.regDays = Math.round(((p.regDays || 0) + inc) * 100) / 100;
+  }
+}
+/* 시즌 종료 시 서비스타임 정산 — 145일 이상이면 faLeft 1시즌 차감 후 잔여일수 초기화,
+   145일 미만이면 이월(다음 시즌 등록일수와 합산). */
+function settleServiceTime(p) {
+  if (!p) return;
+  var rd = Math.round((p.regDays || 0) * 10) / 10;
+  if (rd >= FA_SERVICE_DAYS) {
+    p.faLeft = Math.max(0, (p.faLeft || 0) - 1);
+    p.regDays = 0;
+  } else {
+    p.regDays = rd; // 145일 미만 — 다음 시즌으로 합산 이월
+  }
+}
 var PRO_2025_FINAL_RANK = { seoul: 1, daejeon: 2, incheon: 3, changwon: 4, daegu: 5, suwon: 6, busan: 7, gwangju: 8, jamsil: 9, gocheok: 10 }; // 2025 프로야구 최종 순위
 var FA_COMP = {
   A: { protect: 20, playerCash: 2.0, cashOnly: 3.0 },
@@ -4380,7 +4411,11 @@ function onSeasonEnded() {
     if (isServing(p)) continue; // 군보류: 계약 동결
     if (p.foster) { p.yrs = 1; p.faLeft = 0; continue; } // 육성선수: 계약 동결(FA·재계약 대상 아님)
     p.prevSal = p.sal;
-    if (!p.foreign) p.faLeft = Math.max(0, (p.faLeft || 0) - 1); // 서비스타임 1시즌 차감: faLeft 1 → 0 이면 FA 자격 도달
+    /* FA 서비스타임 — 프로야구 규약: 1군 등록일수(regDays) 145일 이상이면 1시즌 인정(한 시즌 최대 1시즌, 초과분 소멸),
+       145일 미만이면 그 해 등록일수를 다음 시즌으로 합산 이월해 145일 도달 시 1시즌 인정.
+       → 2군에만 있던 선수는 등록일수 증가가 없어 faLeft가 줄지 않는다. */
+    if (!p.foreign) settleServiceTime(p);
+    else p.regDays = 0;
     if (p.yrs > 0) p.yrs -= 1;
     if (p.yrs === 0 && (p.optYrs || 0) > 0) {
       var execOpt = ovr(p) >= 56 || (p.age <= 35 && ovr(p) >= 52);
@@ -4425,7 +4460,7 @@ function onSeasonEnded() {
       var aiS = prevS * pmAi;
       if (typeof kboNameScore === 'function' && kboNameScore(p) >= 2.5) aiS = Math.max(aiS, expectedSalary(p) * 0.72);
       p.sal = round1(clamp(aiS, 0.3, Math.max(3.0, prevS * 2.2)));
-      p.yrs = 1; p.cbtAmt = p.sal; p.bonus = 0; p.opt = 0;
+      p.yrs = 1; p.cbtAmt = p.sal; p.bonus = 0; p.opt = 0; p.multiTerm = false;
     }
   }
   S.league.phase = 'awards';
@@ -4550,7 +4585,7 @@ function draftProspectToTeam(pr, tid) {
     bonus: 0, opt: 0, cbtAmt: 0.3, prevSal: 0.3, mil: 'none', milLeft: 0,
     pers: rollPers(Math.random), loyal: rint(45, 80, Math.random), morale: rint(62, 82, Math.random),
     tenure: 0, rookie: 3, faCount: 0, firstFaGrade: null, faGrade: null,
-    faLeft: (pr.age <= 19 ? FA_SEASONS_HS : FA_SEASONS_UNI) + 1, faContract: false // 2026 시즌 중 입단: 다음 시즌부터 정상 차감
+    faLeft: (pr.age <= 19 ? FA_SEASONS_HS : FA_SEASONS_UNI), faContract: false, regDays: 0 // 지명 시즌에는 2군 입단이라 등록일수 미적산 → 다음 시즌부터 정상 차감
   };
   p.car = isPitcher(p) ? newCarPit() : newCarBat();
   S.players.push(p);
@@ -4950,7 +4985,7 @@ function autoResignRemaining() {
     var played = p.pos === 'P' ? (ps && (ps.g > 0 || ps.outs > 0)) : (bs && (bs.pa > 0 || bs.g > 0));
     var pm = played ? clamp(perfSalaryMult(p), 0.85, 2.1) : 0.96;
     var ns = round1(Math.max(0.3, Math.min(baseSal * pm, Math.max(baseSal * 2.4, 2.5))));
-    p.sal = ns; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = ns;
+    p.sal = ns; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = ns; p.multiTerm = false;
     done[n.pid] = true;
     S.off.faLog.push({ kind: 'user', pid: p.id, text: p.name + ' 일괄 재계약: ' + fmtMoney(p.sal) + ' · 1년' });
     cnt++;
@@ -4966,7 +5001,7 @@ function closeResignPhase() {
     if (n.kind !== 'resign' || done[n.pid]) return;
     var p = P.get(n.pid); if (!p || p.team !== userTid) return;
     var ns = round1(Math.max(0.3, (p.prevSal || p.sal) * (0.92 + R() * 0.12)));
-    p.sal = ns; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = ns; p.morale = clamp((p.morale || 60) - 6, 0, 100);
+    p.sal = ns; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = ns; p.morale = clamp((p.morale || 60) - 6, 0, 100); p.multiTerm = false;
     S.off.faLog.push({ kind: 'adjust', pid: p.id, text: p.name + ' 연봉조정: ' + fmtMoney(p.sal) + ' · 1년' });
   });
   persist('players', 'off');
@@ -5027,7 +5062,7 @@ function resolveUnsignedFA(p, ask) {
       return { kind: 'retire' };
     }
     var sal2 = round1(Math.max(0.3, prev * 0.7));
-    p.sal = sal2; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = sal2;
+    p.sal = sal2; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = sal2; p.multiTerm = false;
     p.faLeft = 2; p.faContract = false; p.faGrade = null; p.faGradeYear = null;
     if (S.off) S.off.faLog.push({ kind: 'stay', pid: p.id, text: p.name + ' FA 재수 종료 — ' + fromName + ' 1년 ' + fmtMoney(sal2) + ' 잔류' });
     addArt('fa', '[잔류]', p.name + ', ' + fromName + '과 1년 ' + fmtMoney(sal2) + ' 재계약… FA 재수 마감',
@@ -5035,7 +5070,7 @@ function resolveUnsignedFA(p, ask) {
     return { kind: 'resign' };
   }
   var sal1 = round1(Math.max(0.3, Math.min(prev * 0.85, askSal * 0.8)));
-  p.sal = sal1; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = sal1;
+  p.sal = sal1; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = sal1; p.multiTerm = false;
   p.faLeft = 0; p.faContract = true; p.faGrade = null; p.faGradeYear = null;
   if (S.off) S.off.faLog.push({ kind: 'stay', pid: p.id, text: p.name + ' 잔류 (FA 미계약 → 연봉조정 ' + fmtMoney(sal1) + ' · 내년 요구 ' + Math.round(p.faAskCut * 100) + '%)' });
   addArt('fa', '[잔류]', p.name + ', ' + fromName + '과 1년 ' + fmtMoney(sal1) + ' 재계약… 내년 FA 재수',
@@ -5319,7 +5354,7 @@ function openNextSeason() {
     /* 오프시즌 재계약 단계를 건너뛴 만료 선수(연봉제·yrs 0) 자동 연봉조정 */
     if ((p.yrs || 0) <= 0 && (p.faLeft || 0) > 0 && !p.foreign && !p.foster) {
       var autoSal = round1(Math.max(0.3, (p.prevSal || p.sal || 0.3) * 0.95));
-      p.sal = autoSal; p.yrs = 1; p.cbtAmt = autoSal; p.bonus = 0; p.opt = 0;
+      p.sal = autoSal; p.yrs = 1; p.cbtAmt = autoSal; p.bonus = 0; p.opt = 0; p.multiTerm = false;
     }
     p.age += 1;
     p.tenure = (p.tenure || 0) + 1;
@@ -7654,7 +7689,7 @@ function meetNegOffer(field, delta) {
     return;
   }
   if (field === 'sal') o.sal = Math.max(0.3, Math.round((o.sal + delta) * 10) / 10);
-  else if (field === 'yrs') o.yrs = (M.kind === 'foreign' && p && p.asia) ? 1 : clamp(Math.round(o.yrs + delta), 1, M.kind === 'foreign' ? 3 : 10);
+  else if (field === 'yrs') o.yrs = (M.kind === 'foreign' && p && p.asia) ? 1 : (M.kind === 'foreign' ? clamp(Math.round(o.yrs + delta), 1, 3) : Math.max(1, Math.round(o.yrs + delta)));
   else if (field === 'optYrs') o.optYrs = (M.kind === 'resign' || (M.kind === 'foreign' && p && p.asia)) ? 0 : clamp(Math.round((o.optYrs || 0) + delta), 0, 3);
   else if (field === 'bonus') o.bonus = Math.max(0, Math.round((o.bonus + delta) * 10) / 10);
   else if (field === 'opt') o.opt = Math.max(0, Math.round((o.opt + delta) * 10) / 10);
@@ -7672,7 +7707,7 @@ function meetNegSet(field, value) {
     return;
   }
   if (field === 'sal') o.sal = Math.max(0.3, Math.round(v * 10) / 10);
-  else if (field === 'yrs') o.yrs = (M.kind === 'foreign' && p && p.asia) ? 1 : clamp(Math.round(v), 1, M.kind === 'foreign' ? 3 : 10);
+  else if (field === 'yrs') o.yrs = (M.kind === 'foreign' && p && p.asia) ? 1 : (M.kind === 'foreign' ? clamp(Math.round(v), 1, 3) : Math.max(1, Math.round(v)));
   else if (field === 'optYrs') o.optYrs = (M.kind === 'resign' || (M.kind === 'foreign' && p && p.asia)) ? 0 : clamp(Math.round(v), 0, 3);
   else if (field === 'bonus') o.bonus = Math.max(0, Math.round(v * 10) / 10);
   else if (field === 'opt') o.opt = Math.max(0, Math.round(v * 10) / 10);
@@ -7776,7 +7811,7 @@ function meetBreakdown() {
   meetLog('p', p.name + ': "이야기가 더 이상 진전될 것 같지 않네요. 협상을 마치겠습니다."');
   if (M.kind === 'resign') {
     var ns = round1(Math.max(0.3, p.prevSal * 0.9));
-    p.sal = ns; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = ns; p.morale = clamp((p.morale || 60) - 14, 0, 100);
+    p.sal = ns; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = ns; p.morale = clamp((p.morale || 60) - 14, 0, 100); p.multiTerm = false;
     M.result = { kind: 'breakdown', text: '협상 결렬 — 연봉조정으로 ' + fmtMoney(ns) + ' · 1년 계약이 확정됐습니다. 선수 만족도가 크게 떨어졌습니다.' };
     if (S.off && S.off.negDone) S.off.negDone[p.id] = true;
     if (S.off && S.off.faLog) S.off.faLog.push({ kind: 'adjust', pid: p.id, text: p.name + ' 연봉조정(결렬): ' + fmtMoney(ns) });
@@ -7842,7 +7877,7 @@ function meetAcceptNeg() {
       if (S.off.negDone) S.off.negDone[p.id] = true;
       var total = round1(terms.sal * terms.yrs + terms.bonus);
       addArt('fa', '[오피셜]', p.name + ', ' + teamFullName(userTid) + ' 잔류… ' + terms.yrs + '년 총액 ' + fmtMoney(total) + ' 계약',
-        'FA ' + p.name + '(' + (p.faGrade || '') + '등급)이(가) ' + teamFullName(userTid) + '에 남는다. 연봉 ' + fmtMoney(terms.sal) + (terms.bonus ? ', 계약금 ' + fmtMoney(terms.bonus) : '') + (terms.opt ? ', 옵션 ' + fmtMoney(terms.opt) : '') + '.', faFanReact(fromTeam === userTid ? 'keep' : 'sign', terms.sal), true);
+        'FA ' + p.name + '(' + (p.faGrade || '') + '등급)이(가) ' + teamFullName(userTid) + '에 남는다. 연봉 ' + fmtMoney(terms.sal) + (terms.bonus ? ', 계약금 ' + fmtMoney(terms.bonus) : '') + (terms.opt ? ', 옵션 ' + fmtMoney(terms.opt) : '') + '.', faFanReact('keep', terms.sal), true);
       M.result = { kind: 'signed', text: p.name + ' 재계약 완료: ' + fmtMoney(terms.sal) + ' · ' + terms.yrs + '년.' };
       M.stage = 'done'; M.resolved = 'accepted';
       sanitizeUserTeam();
@@ -9594,7 +9629,7 @@ function renderOpsOff() {
   var expiring = S.players.filter(function (p) { return p.team === tid && isActive(p) && !p.foster && isContractExpiringSoon(p); }).sort(function (a, b) { return ovr(b) - ovr(a); });
   var annualN = S.players.filter(function (p) { return p.team === tid && isActive(p) && isAnnualSalaryPlayer(p); }).length;
   html += '<div class="card"><div class="h2">스토브리그 미리보기</div><div class="small mt4">정규시즌 중(9월 중순 · ' + DRAFT_TRIGGER_ROUND + '경기 무렵) 신인 드래프트 → 정규시즌 재개(144경기) → 가을야구 → 시상식(골든글러브) → 1단계 FA 시장 → 2단계 연봉 재계약 → 2차 드래프트(보호선수 35인) → 시즌 개막 순으로 진행됩니다.</div>' +
-    '<div class="tiny mt8">· 2차 드래프트: 보호선수 35명(입단 1년차(당해 신인)·육성·군보류·당해 FA·외국인 자동 보호)을 지정한 뒤 타 구단 미보호 선수를 1~3라운드(하위 3개 구단 4~5라운드 추가) 지명. 양도금 1R 4억·2R 3억·3R 2억·4R↓ 1억.<br>· 신인 드래프트: 전년도 최종 순위 역순, 1~' + DRAFT_ROUNDS + '라운드(팀당 최대 ' + DRAFT_ROUNDS + '명), 4라운드부터 남은 라운드 자동 지명 가능.<br>· FA 자격: 서비스타임(고졸 8시즌·대졸 7시즌)을 채워 FA 자격에 도달했거나 기존 FA 계약이 만료된 선수만 FA. 자격 전 계약 만료자는 연봉 재계약 대상.<br>· FA 등급: A(보호 20명+200% 또는 300%) · B(보호 25명+100% 또는 200%) · C(150% 현금). 35세 이상 신규 FA·3차 이상 FA는 150% 현금만, 2차 FA는 B등급(첫 FA가 C면 C).<br>· 보호/보상 제외: 외국인·아시아쿼터·당해 연도 FA·군보류.<br>· 경쟁균형세 상한 ' + fmtWon(cbtCapFor(lg.year)) + (cbtFloorFor(lg.year) ? ' · 하한 ' + fmtWon(cbtFloorFor(lg.year)) : ' · 하한은 2027년 도입') + '. 상한 초과는 1회 제재금 허용 · 2회 연속부터 1R 지명권 하락. </div></div>';
+    '<div class="tiny mt8">· 2차 드래프트: 보호선수 35명(입단 1년차(당해 신인)·육성·군보류·당해 FA·외국인 자동 보호)을 지정한 뒤 타 구단 미보호 선수를 1~3라운드(하위 3개 구단 4~5라운드 추가) 지명. 양도금 1R 4억·2R 3억·3R 2억·4R↓ 1억.<br>· 신인 드래프트: 전년도 최종 순위 역순, 1~' + DRAFT_ROUNDS + '라운드(팀당 최대 ' + DRAFT_ROUNDS + '명), 4라운드부터 남은 라운드 자동 지명 가능.<br>· FA 자격: 서비스타임(고졸 8시즌·대졸 7시즌)을 채워 FA 자격에 도달했거나 기존 FA 계약이 만료된 선수만 FA. 1군 등록일수(경기당 약 1.32일 · 풀시즌 약 190일) 145일 이상인 시즌만 1시즌 인정(초과분 소멸), 145일 미만이면 다음 시즌으로 합산 이월 — 2군에만 있으면 등록일수가 쌓이지 않습니다. 자격 전 계약 만료자는 연봉 재계약 대상.<br>· FA 등급: A(보호 20명+200% 또는 300%) · B(보호 25명+100% 또는 200%) · C(150% 현금). 35세 이상 신규 FA·3차 이상 FA는 150% 현금만, 2차 FA는 B등급(첫 FA가 C면 C).<br>· 보호/보상 제외: 외국인·아시아쿼터·당해 연도 FA·군보류.<br>· 경쟁균형세 상한 ' + fmtWon(cbtCapFor(lg.year)) + (cbtFloorFor(lg.year) ? ' · 하한 ' + fmtWon(cbtFloorFor(lg.year)) : ' · 하한은 2027년 도입') + '. 상한 초과는 1회 제재금 허용 · 2회 연속부터 1R 지명권 하락. </div></div>';
   html += '<div class="sec-title"><span>계약 1년 이하 잔여 — 우리 선수 ' + expiring.length + '명</span><span class="tiny">FA 예정 · 계약 마지막 해 · 외인</span></div><div class="card tight">';
   expiring.slice(0, 16).forEach(function (p) {
     var ck = contractKindOf(p);
@@ -9685,18 +9720,24 @@ function modalPlayer(m) {
   body += '<div class="fill mt12"><div class="flex between"><span class="small">성향 ' + PERS_LABEL[p.pers] + '</span><span class="tiny">충성도 ' + Math.round(p.loyal) + ' · 만족도 ' + Math.round(p.morale) + '</span></div>' +
     '<div class="bar mt4"><i style="width:' + clamp(p.morale, 0, 100) + '%;background:var(--amber)"></i></div></div>';
   var ckP = contractKindOf(p);
-  var faLeftStr = (!p.foreign && !p.foster && (p.faLeft || 0) > 0) ? ' · 서비스타임 <b>FA ' + p.faLeft + '년 남음</b>' : '';
-  var ctMain = ckP === 'annual' ? '<span class="tag ghost">연봉제 (시즌 후 협상)</span>' + faLeftStr
-    : ckP === 'faSoon' ? '<span class="tag amber">연봉제 · 올 시즌 후 FA 예정</span>'
-    : ckP === 'faEnd' ? 'FA 계약 <span class="tag amber">마지막 해</span>'
-    : ckP === 'faContract' ? 'FA 계약 · ' + p.yrs + '년 남음'
-    : ckP === 'multiEnd' ? '다년계약 <span class="tag amber">마지막 해</span>'
-    : ckP === 'multi' ? '다년계약 · ' + p.yrs + '년 남음'
+  var regD = Math.max(0, Math.floor(p.regDays || 0));
+  var isSvcDom = !p.foreign && !p.foster;
+  var svcDaysStr = (isSvcDom && (p.faLeft || 0) > 0) ? ' · 1군 등록 <b>' + regD + '/' + FA_SERVICE_DAYS + '일</b>' + (regD >= FA_SERVICE_DAYS ? ' <span class="tag green">1년 충족</span>' : '') : '';
+  var faSvcStr = isSvcDom ? ((p.faLeft || 0) > 0 ? '서비스타임 <b>FA ' + p.faLeft + '년 남음</b>' : 'FA 자격 취득 완료') : '';
+  /* 다년·FA 계약 중에는 'FA X년 남음' 대신 계약 종료 후 FA 자격이 온다는 의미로 표기 */
+  var multiSvcStr = !isSvcDom ? '' : ((p.faLeft || 0) > 0 ? ' <span class="tiny">(FA 자격 취득까지 ' + p.faLeft + '년 남음 · 계약 종료 후 FA)</span>' : ' <span class="tiny">(FA 자격 취득 완료 · 계약 종료 후 FA)</span>');
+  var ctMain = ckP === 'annual' ? '<span class="tag ghost">연봉제 (시즌 후 협상)</span>' + (faSvcStr ? ' · ' + faSvcStr : '') + svcDaysStr
+    : ckP === 'faSoon' ? '<span class="tag amber">연봉제 · 올 시즌 후 FA 예정</span>' + svcDaysStr
+    : ckP === 'faEnd' ? 'FA 계약 <span class="tag amber">마지막 해</span>' + multiSvcStr
+    : ckP === 'faContract' ? 'FA 계약 · ' + p.yrs + '년 남음' + multiSvcStr
+    : ckP === 'multiEnd' ? '다년계약 <span class="tag amber">마지막 해</span>' + multiSvcStr + svcDaysStr
+    : ckP === 'multi' ? '다년계약 · ' + p.yrs + '년 남음' + multiSvcStr + svcDaysStr
     : ckP === 'foreign' ? '1년 계약 <span class="tag amber">' + (p.asia ? '아시아쿼터' : '외인') + ' 재계약/교체</span>'
     : ckP === 'foster' ? '육성선수'
-    : (p.yrs + '년 계약');
+    : (p.yrs + '년 계약' + (faSvcStr ? ' · ' + faSvcStr : '') + svcDaysStr);
   body += '<div class="sec-title">계약 · 등록 정보</div><div class="fill"><div class="small">연봉 <b>' + fmtMoney(p.sal) + '</b> · ' + ctMain + (p.bonus ? ' · 계약금 ' + fmtMoney(p.bonus) : '') + (p.opt ? ' · 연간 옵션 ' + fmtMoney(p.opt) : '') + '<br>경쟁균형세 반영액 <b>' + fmtMoney(cbtAmtOf(p)) + '</b> · 이 구단 재직 <b>' + (p.tenure || 0) + '시즌</b>' + (p.faCount ? ' · FA ' + p.faCount + '회' + (p.faGrade ? ' (당해 ' + p.faGrade + '등급)' : '') : '') + '</div>' +
     '<div class="tiny mt4">군 복무: ' + (MIL_LABEL[p.mil] || '-') + (isServing(p) ? ' (복무 ' + p.milLeft + '시즌 남음 · 68명 정원·경쟁균형세·FA 보호명단 제외)' : p.mil === 'none' ? ' — 만 19~27세, 군입대 면담 가능' : '') + '</div>' +
+    ((!p.foreign && !p.foster && (p.faLeft || 0) > 0) ? '<div class="tiny mt4">FA 서비스타임 — 1군 등록 ' + regD + '/145일' + (p.lvl === 2 ? ' (2군 등록 중: 등록일수 미적산)' : '') + ' · 145일 이상 등록 시 그 시즌 1년 인정(초과분 소멸), 145일 미만이면 다음 시즌으로 합산 이월</div>' : '') +
     (p.foster ? '<div class="tiny mt4 text-red">육성선수 — 구단 보유 정원 68명 계산에서 제외·FA 보상선수 대상 제외. ' + (fosterRegOpen() ? '[정식선수 등록] 후 1군 콜업이 가능합니다.' : FOSTER_REG_NOTICE + '합니다. (정규시즌 ' + FOSTER_REG_ROUND + '경기 이후 개방)') + '</div>' : '') + '</div>';
   body += '<div class="sec-title">이번 시즌 1군 기록</div>' + (isP ? pitSeasonHtml(p.id, false) : batSeasonHtml(p.id, false));
   var hasFut = isP ? (S.season.pit2 && S.season.pit2[p.id] && S.season.pit2[p.id].outs) : (S.season.bat2 && S.season.bat2[p.id] && S.season.bat2[p.id].pa);
@@ -10414,7 +10455,7 @@ function renderMeetModal() {
       } else {
         body += '<div class="sec-title">나의 제안</div><div class="fill">' +
           numFieldRow('연봉', 'sal', o.sal, 0.5, '억', 'negSal', 0.3, null, 'meetAdj', 'negField') +
-          numFieldRow('보장 기간', 'yrs', o.yrs, 1, '년', 'negYrs', 1, 10, 'meetAdj', 'negField') +
+          numFieldRow('보장 기간', 'yrs', o.yrs, 1, '년', 'negYrs', 1, null, 'meetAdj', 'negField') +
           numFieldRow('옵션 기간', 'optYrs', o.optYrs || 0, 1, '년 (구단옵션)', 'negOptYrs', 0, 3, 'meetAdj', 'negField') +
           numFieldRow('계약금', 'bonus', o.bonus, 0.5, '억', 'negBonus', 0, null, 'meetAdj', 'negField') +
           numFieldRow('연간 옵션', 'opt', o.opt, 0.1, '억', 'negOpt', 0, null, 'meetAdj', 'negField', 0.1) +
@@ -11709,7 +11750,8 @@ if (typeof globalThis !== 'undefined') {
     startDraft: startDraft, userDraftPick: userDraftPick, draftSkipUserPick: draftSkipUserPick, draftAutoRemaining: draftAutoRemaining,
     prepareFA: prepareFA, startFASeason: startFASeason, closeFAMarket: closeFAMarket, compAiChoice: compAiChoice, compAiPick: compAiPick,
     startResignPhase: startResignPhase, closeResignPhase: closeResignPhase, autoResignRemaining: autoResignRemaining,
-    calcFaLeft: calcFaLeft, meetNegSet: meetNegSet, mgrIvSet: mgrIvSet, tradeStance: tradeStance, tradeNeeds: tradeNeeds,
+    calcFaLeft: calcFaLeft, accrueRegDays: accrueRegDays, settleServiceTime: settleServiceTime, FA_SERVICE_DAYS: FA_SERVICE_DAYS, REG_DAYS_PER_ROUND: REG_DAYS_PER_ROUND,
+    meetNegSet: meetNegSet, mgrIvSet: mgrIvSet, tradeStance: tradeStance, tradeNeeds: tradeNeeds,
     tradeTalkStart: tradeTalkStart, tradeTalkSubmit: tradeTalkSubmit, tradeTalkToggle: tradeTalkToggle, tradeTalkAddAsk: tradeTalkAddAsk,
     getTR: function () { return TR; }, getDraft: function () { return S.off && S.off.draft ? S.off.draft : null; },
     aiSignStep: aiSignStep, startUserSignComp: startUserSignComp,
