@@ -4619,6 +4619,7 @@ function postingExecute(pidOrP, opts) {
   p.team = null; p.lvl = 2; p.mlb = true; p.postingYear = year;
   p.postingMlbUsd = off.mlbUsd; p.postingFeeUsd = off.feeUsd; p.postingFeeEok = off.feeEok; p.postingCredit = off.credit;
   p.yrs = 0; p.faContract = false; p.faGrade = null; p.faGradeYear = null;
+  if (t.franchiseEx === p.id) t.franchiseEx = null;
   /* 이적료 반영 — 60% 즉시 연봉 예산 증액 + 전액 누적 기록 */
   t.budget = round1((t.budget || 0) + off.credit);
   t.postingTotal = round1((t.postingTotal || 0) + off.feeEok);
