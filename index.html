@@ -562,6 +562,8 @@ function loadAll() {
   try { if (typeof migrateRealAmateur2027 === 'function') migrateRealAmateur2027(); } catch (e3) {}
   try { if (typeof migrateTeamRealNames === 'function') migrateTeamRealNames(S.league, S.news); } catch (e6) {}
   try { if (typeof migratePostingData === 'function') migratePostingData(S.league); } catch (e7) {}
+  try { if (typeof migrateHomageValuePatch === 'function') migrateHomageValuePatch(); } catch (e8) {}
+  try { if (typeof migrateFaPriceUpdate === 'function') migrateFaPriceUpdate(); } catch (e9) {}
   try { if (typeof capForeignScoutPools === 'function') capForeignScoutPools(); } catch (e4) {}
   /* 코치로 이미 전직한 선수(fromPlayer)가 선수단에 살아있으면 은퇴 정리 */
   try {
@@ -5147,6 +5149,10 @@ function faDemand(p) {
     var maxT = (yrs >= 6) ? 160 : 150;
     if (tot > maxT) { var kc = maxT / tot; sal = round1(sal * kc); bonus = round1(bonus * kc); }
     else if (tot < 100) { var kf = 100 / tot; sal = round1(sal * kf); bonus = round1(bonus * kf); }
+    /* 0.1억 반올림으로 보장 총액이 상한(150/160억)을 넘거나 하한(100억) 밑으로 내려가지 않게 보정 */
+    var tGuard = 0;
+    while (sal * yrs + bonus > maxT + 1e-9 && tGuard++ < 50) sal = round1(sal - 0.1);
+    while (sal * yrs + bonus < 100 - 1e-9 && tGuard++ < 100) sal = round1(sal + 0.1);
   }
   return { sal: Math.round(sal * 10) / 10, yrs: yrs, bonus: Math.round(bonus * 10) / 10 };
 }
@@ -5169,6 +5175,37 @@ function faAskFor(p) {
     bonus = 0;
   }
   return { sal: sal, yrs: d.yrs, bonus: bonus };
+}
+/* 기존 세이브 호환 — HOMAGE_VALUE 오마주 능력치 보정(2026-12-24 박치욱 OVR 66)을 이미 생성된 선수에도 1회 반영 */
+function migrateHomageValuePatch() {
+  if (typeof S === 'undefined' || !S.league || !S.players || typeof HOMAGE_VALUE === 'undefined') return;
+  if (S.league.homageValuePatchVer >= 1) return;
+  for (var i = 0; i < S.players.length; i++) {
+    var p = S.players[i];
+    if (!p || p.foreign || p.foster || !p.team) continue;
+    var v = HOMAGE_VALUE[p.team + '|' + homageKey(p)];
+    if (!v || !v.ovr) continue;
+    if (v.ovr > ovr(p) + 1) { try { applyHomageValue(p); } catch (eV) {} }
+  }
+  S.league.homageValuePatchVer = 1;
+}
+/* 기존 세이브 호환 — FA 시세 상향(B·C등급 현실화, 2026-12-24)을 진행 중인 FA 시장의 요구액에도 1회 반영 */
+function migrateFaPriceUpdate() {
+  if (typeof S === 'undefined' || !S.league) return;
+  if (S.league.faPriceVer >= 2) return;
+  var off = S.off;
+  if (off && off.fa && off.fa.pool && typeof faAskFor === 'function') {
+    var signed = off.fa.signed || {};
+    var asks = off.fa.asks || (off.fa.asks = {});
+    for (var i = 0; i < off.fa.pool.length; i++) {
+      var pid = off.fa.pool[i];
+      if (signed[pid]) continue;
+      var p = P.get(pid);
+      if (!p || !p.team) continue;
+      try { asks[pid] = faAskFor(p); } catch (eA) {}
+    }
+  }
+  S.league.faPriceVer = 2;
 }
 /* 시상식(골든글러브) 종료 후 — FA·재계약 협상 시장 개장 (awards → fa) */
 function startFASeason() {
@@ -7510,6 +7547,8 @@ function importSave(text) {
     try { if (typeof migrateRealAmateur2027 === 'function') migrateRealAmateur2027(); } catch (e4) { }
     try { if (typeof migrateTeamRealNames === 'function') migrateTeamRealNames(S.league, S.news); } catch (e6) { }
     try { if (typeof migratePostingData === 'function') migratePostingData(S.league); } catch (e7) { }
+    try { if (typeof migrateHomageValuePatch === 'function') migrateHomageValuePatch(); } catch (e8) { }
+    try { if (typeof migrateFaPriceUpdate === 'function') migrateFaPriceUpdate(); } catch (e9) { }
     try { ensureAllCoaches(); } catch (e1) { }
     sanitizeUserTeam();
     persist();
