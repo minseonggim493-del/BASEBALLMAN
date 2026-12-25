@@ -230,6 +230,28 @@ html[data-wide] .grid2.wideonly { grid-template-columns: repeat(4, 1fr); }
 .pbadge.pit { background: var(--fill2); }
 .pname { font-weight: 600; font-size: 15px; line-height: 1.25; }
 .pmeta { font-size: 12px; color: var(--quiet); line-height: 1.35; }
+/* 라인업 편성 행 — 모바일 360px 폭에서도 선수 이름·메타가 1줄로 유지되게 컴팩트 그리드 */
+.trow.lu { grid-template-columns: 15px 28px minmax(0,1fr) 26px auto; gap: 3px; padding: 2px 3px; }
+.trow.lu .lu-badge { width: 28px; height: 28px; font-size: 11.5px; border-radius: 9px; }
+.trow.lu .lu-no { font-size: 17px; }
+.trow.lu .lu-ovr { font-size: 17px; }
+.trow.lu .lu-btns { gap: 2px; }
+.trow.lu .lu-btns .btn { width: 30px; padding: 0; font-size: 13px; }
+.trow.lu .lu-btns .btn.lu-swap { width: 38px; font-size: 12.5px; }
+.trow.lu .lu-info { display: block; text-align: left; min-height: 44px; }
+.trow.lu .lu-info .pname, .trow.lu .lu-info .pmeta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trow.lu .lu-info .pname { font-size: 14.5px; }
+.trow.lu.lu2 .lu-badge { width: 26px; height: 26px; font-size: 10.5px; }
+.trow.lu.lu2 .lu-no, .trow.lu.lu2 .lu-ovr { font-size: 15.5px; }
+.trow.lu.lu2 .lu-btns .btn { width: 28px; }
+.trow.lu.lu2 .lu-btns .btn.lu-swap { width: 36px; }
+.trow.lu.lu2 .lu-info .pname { font-size: 14px; }
+.trow.lu-pos { grid-template-columns: 54px minmax(0,1fr) 28px auto; gap: 4px; padding: 2px 3px; }
+.trow.lu-pos .lu-pos-tag { padding: 2px 4px; font-size: 11px; width: 100%; justify-content: center; box-sizing: border-box; }
+.trow.lu-pos .lu-ovr { font-size: 17px; }
+.trow.lu-pos .lu-change { width: 40px; padding: 0; font-size: 12.5px; }
+.trow.lu-pos .lu-info { display: block; text-align: left; min-height: 44px; }
+.trow.lu-pos .lu-info .pname, .trow.lu-pos .lu-info .pmeta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 등번호 배지 — 이름 앞에 작게 (#8) */
 .pno { display: inline-block; min-width: 24px; padding: 1px 5px; margin-right: 5px; border-radius: 6px; background: var(--fill2); color: var(--text); font-family: 'Barlow Condensed', Pretendard, sans-serif; font-size: 12.5px; font-weight: 700; letter-spacing: .02em; line-height: 1.35; text-align: center; vertical-align: 1px; white-space: nowrap; }
 .povr { flex: none; text-align: right; min-width: 40px; }
@@ -7359,10 +7381,27 @@ function isHofQualified(p) {
   if (p.pos === 'P' && ((c.w || 0) >= 150 || (c.sv || 0) >= 300)) return true;
   return false;
 }
+/* 영구결번 자격 — 실제 프로야구 구단이 등번호를 영구결번으로 거는 '프랜차이즈 레전드'급 기준.
+   재직(연속 시즌)과 통산 WAR·수상·마일스톤을 함께 본다. 준주전~일반 주전급(통산 WAR 20~30대, 무수상)은 통과하지 않는다.
+   · 재직 12시즌 이상 + 통산 WAR 40 이상 (김선민·박민호급 장기 원클럽 스타)
+   · 재직 10시즌 이상 + 통산 WAR 45 이상
+   · 재직 10시즌 이상 + MVP 1회 이상 + 통산 WAR 28 이상
+   · 재직 10시즌 이상 + 골든글러브 3회 이상 + 통산 WAR 32 이상
+   · 재직 8시즌 이상 + 통산 WAR 60 이상 (강민현·양의준급 구단 역사급 누적 WAR)
+   · 투수: 재직 10시즌 이상 + 통산 WAR 25 이상 + (120승 이상 또는 1400탈삼진 이상) — 류현민·양현준·김광한급
+   · 타자: 재직 10시즌 이상 + (300홈런·1500안타 또는 2000안타)
+   · 투수: 재직 10시즌 이상 + 300세이브 */
 function isNumberRetireQualified(p) {
-  var cw = careerWarOf(p), h = p.honors || {}, ten = p.tenure || 0;
-  if (ten >= 7 && (cw >= 15 || h.mvp >= 1 || h.gg >= 2)) return true;
-  if (ten >= 10 && cw >= 8) return true;
+  var cw = careerWarOf(p), h = p.honors || {}, ten = p.tenure || 0, c = p.car || {};
+  if (ten >= 12 && cw >= 40) return true;
+  if (ten >= 10 && cw >= 45) return true;
+  if (ten >= 10 && h.mvp >= 1 && cw >= 28) return true;
+  if (ten >= 10 && h.gg >= 3 && cw >= 32) return true;
+  if (ten >= 8 && cw >= 60) return true;
+  if (p.pos === 'P' && ten >= 10 && cw >= 25 && ((c.w || 0) >= 120 || (c.so || 0) >= 1400)) return true;
+  if (p.pos !== 'P' && ten >= 10 && (c.hr || 0) >= 300 && (c.h || 0) >= 1500) return true;
+  if (p.pos !== 'P' && ten >= 10 && (c.h || 0) >= 2000) return true;
+  if (p.pos === 'P' && ten >= 10 && (c.sv || 0) >= 300) return true;
   return false;
 }
 function makeLegendEntry(p, tid, reason) {
@@ -9959,14 +9998,14 @@ function renderClub() {
     html += '<div class="sec-title"><span>타순 (1~9번)</span></div><div class="card tight">';
     cfg.lineup.forEach(function (s, i) {
       var p = P.get(s.pid); if (!p) return;
-      html += '<div class="trow" style="grid-template-columns:22px 40px minmax(0,1fr) 42px auto; gap:6px">' +
-        '<span class="num" style="font-size:20px">' + (i + 1) + '</span>' +
-        '<span class="pbadge" style="width:34px;height:34px;font-size:12px">' + esc(POS_SHORT[s.pos] || s.pos) + '</span>' +
-        '<button type="button" class="grow" style="text-align:left;min-height:44px" data-a="playerOpen" data-pid="' + p.id + '"><span class="pname">' + noTag(p) + esc(p.name) + '</span><span class="pmeta"> · ' + (POS_LABEL[p.pos] || '') + ' · ' + p.age + '세</span></button>' +
-        '<span class="r num" style="font-size:19px">' + ovr(p) + '</span>' +
-        '<span class="flex g4"><button type="button" class="btn sm" style="width:38px;padding:0" data-a="lineupUp" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="위로">↑</button>' +
-        '<button type="button" class="btn sm" style="width:38px;padding:0" data-a="lineupDown" data-i="' + i + '"' + (i === cfg.lineup.length - 1 ? ' disabled' : '') + ' aria-label="아래로">↓</button>' +
-        '<button type="button" class="btn sm" data-a="lineupSlot" data-pos="' + esc(s.pos) + '">교체</button></span></div>';
+      html += '<div class="trow lu">' +
+        '<span class="num lu-no">' + (i + 1) + '</span>' +
+        '<span class="pbadge lu-badge">' + esc(POS_SHORT[s.pos] || s.pos) + '</span>' +
+        '<button type="button" class="grow lu-info" data-a="playerOpen" data-pid="' + p.id + '"><span class="pname">' + noTag(p) + esc(p.name) + '</span><span class="pmeta">' + (POS_LABEL[p.pos] || '') + ' · ' + p.age + '세</span></button>' +
+        '<span class="r num lu-ovr">' + ovr(p) + '</span>' +
+        '<span class="flex lu-btns"><button type="button" class="btn sm" data-a="lineupUp" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="위로">↑</button>' +
+        '<button type="button" class="btn sm" data-a="lineupDown" data-i="' + i + '"' + (i === cfg.lineup.length - 1 ? ' disabled' : '') + ' aria-label="아래로">↓</button>' +
+        '<button type="button" class="btn sm lu-swap" data-a="lineupSlot" data-pos="' + esc(s.pos) + '">교체</button></span></div>';
     });
     html += '</div>';
     html += '<div class="sec-title"><span>수비 위치</span></div><div class="card tight">';
@@ -9974,11 +10013,11 @@ function renderClub() {
       var s = null;
       for (var i = 0; i < cfg.lineup.length; i++) if (cfg.lineup[i].pos === pos) s = cfg.lineup[i];
       var p = s ? P.get(s.pid) : null;
-      html += '<div class="trow" style="grid-template-columns:52px minmax(0,1fr) 42px auto">' +
-        '<span class="tag ghost">' + esc(POS_LABEL[pos]) + '</span>' +
-        '<button type="button" class="grow" style="text-align:left;min-height:44px" data-a="lineupSlot" data-pos="' + pos + '"><span class="pname">' + (p ? noTag(p) : '') + esc(p ? p.name : '공석') + '</span><span class="pmeta">' + (p ? ' · ' + (POS_LABEL[p.pos] || '') + ' · ' + p.age + '세' : '') + '</span></button>' +
-        '<span class="r num" style="font-size:19px">' + (p ? ovr(p) : '-') + '</span>' +
-        '<button type="button" class="btn sm" data-a="lineupSlot" data-pos="' + pos + '">변경</button></div>';
+      html += '<div class="trow lu-pos">' +
+        '<span class="tag ghost lu-pos-tag">' + esc(POS_LABEL[pos]) + '</span>' +
+        '<button type="button" class="grow lu-info" data-a="lineupSlot" data-pos="' + pos + '"><span class="pname">' + (p ? noTag(p) : '') + esc(p ? p.name : '공석') + '</span><span class="pmeta">' + (p ? (POS_LABEL[p.pos] || '') + ' · ' + p.age + '세' : '') + '</span></button>' +
+        '<span class="r num lu-ovr">' + (p ? ovr(p) : '-') + '</span>' +
+        '<button type="button" class="btn sm lu-change" data-a="lineupSlot" data-pos="' + pos + '">변경</button></div>';
     });
     html += '</div>';
     var inLuMap = {}; cfg.lineup.forEach(function (s) { inLuMap[s.pid] = 1; });
@@ -10001,14 +10040,14 @@ function renderClub() {
       var pos = (sl && sl.pos) || 'DH';
       var p = P.get(pid); if (!p) return;
       var bs2 = S.season.bat2 && S.season.bat2[pid];
-      html += '<div class="trow" style="grid-template-columns:22px 40px minmax(0,1fr) 42px auto; gap:6px">' +
-        '<span class="num" style="font-size:18px">' + (i + 1) + '</span>' +
-        '<span class="pbadge" style="width:34px;height:34px;font-size:12px">' + esc(POS_SHORT[pos] || pos) + '</span>' +
-        '<button type="button" class="grow" style="text-align:left;min-height:44px" data-a="playerOpen" data-pid="' + p.id + '"><span class="pname">' + noTag(p) + esc(p.name) + (p.foster ? ' <span class="tag red">육성</span>' : '') + '</span><span class="pmeta"> · ' + (POS_LABEL[p.pos] || p.pos) + ' · ' + p.age + '세' + (bs2 && bs2.pa ? ' · ' + fmtAvg(bs2.h, bs2.ab) : '') + '</span></button>' +
-        '<span class="r num" style="font-size:18px">' + ovr(p) + '</span>' +
-        '<span class="flex g4"><button type="button" class="btn sm" style="width:34px;padding:0" data-a="lineup2Up" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
-        '<button type="button" class="btn sm" style="width:34px;padding:0" data-a="lineup2Down" data-i="' + i + '"' + (i === lu2.length - 1 ? ' disabled' : '') + '>↓</button>' +
-        '<button type="button" class="btn sm" data-a="lineup2Slot" data-i="' + i + '">교체</button></span></div>';
+      html += '<div class="trow lu lu2">' +
+        '<span class="num lu-no">' + (i + 1) + '</span>' +
+        '<span class="pbadge lu-badge">' + esc(POS_SHORT[pos] || pos) + '</span>' +
+        '<button type="button" class="grow lu-info" data-a="playerOpen" data-pid="' + p.id + '"><span class="pname">' + noTag(p) + esc(p.name) + (p.foster ? ' <span class="tag red">육성</span>' : '') + '</span><span class="pmeta">' + (POS_LABEL[p.pos] || p.pos) + ' · ' + p.age + '세' + (bs2 && bs2.pa ? ' · ' + fmtAvg(bs2.h, bs2.ab) : '') + '</span></button>' +
+        '<span class="r num lu-ovr">' + ovr(p) + '</span>' +
+        '<span class="flex lu-btns"><button type="button" class="btn sm" data-a="lineup2Up" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button type="button" class="btn sm" data-a="lineup2Down" data-i="' + i + '"' + (i === lu2.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '<button type="button" class="btn sm lu-swap" data-a="lineup2Slot" data-i="' + i + '">교체</button></span></div>';
     });
     html += '</div>';
     return html;
@@ -10097,13 +10136,13 @@ function renderRecords() {
       return { tid: t.id, w: r.w, l: r.l, pct: tot ? r.w / tot : 0 };
     }).sort(function (a, b) { return b.pct - a.pct || b.w - a.w; });
     html += '<div class="card tight"><div class="h3">퓨처스리그 (2군) 구단 순위</div>' +
-      '<div class="trow head" style="grid-template-columns:26px 44px minmax(0,1fr) 64px 48px"><span>#</span><span>구단</span><span>팀</span><span class="r">승-패</span><span class="r">승률</span></div>';
+      '<div class="trow head" style="grid-template-columns:26px 40px minmax(0,1fr) 52px 42px;gap:4px"><span>#</span><span>구단</span><span>팀</span><span class="r">승-패</span><span class="r">승률</span></div>';
     fTeams.forEach(function (x, i) {
       var d = getDef(x.tid);
-      html += '<div class="trow' + (x.tid === tid ? ' me' : '') + '" style="grid-template-columns:26px 44px minmax(0,1fr) 64px 48px">' +
+      html += '<div class="trow' + (x.tid === tid ? ' me' : '') + '" style="grid-template-columns:26px 40px minmax(0,1fr) 52px 42px;gap:4px">' +
         '<span class="num">' + (i + 1) + '</span>' +
         (teamLogoHtml(x.tid, 34, 9, d.short, 'justify-self:start') || ('<span class="tag team" style="background:' + d.c + ';color:' + d.on + ';justify-self:start">' + esc(d.short) + '</span>')) +
-        '<span class="pname">' + esc(d.city ? d.city + ' ' + d.name : d.name) + '</span>' +
+        '<span class="pname ell" style="font-size:13.5px">' + esc(d.city ? d.city + ' ' + d.name : d.name) + '</span>' +
         '<span class="r num">' + x.w + '-' + x.l + '</span>' +
         '<span class="r num">' + x.pct.toFixed(3).slice(1) + '</span></div>';
     });
@@ -10188,9 +10227,9 @@ function renderRecords() {
     if (cands.length) {
       html += '<div class="sec-title"><span>영구결번 후보 — 우리 구단 레전드</span><span class="tiny">지정 여부를 선택하세요</span></div><div class="card tight">';
       cands.forEach(function (e) {
-        html += '<div class="prow"><span class="pbadge" style="width:42px;height:42px;font-size:15px;font-weight:700">#' + esc(e.no) + '</span>' +
-          '<div class="grow"><div class="pname">' + esc(e.name) + ' <span class="tag amber">영구결번 후보</span></div><div class="pmeta">' + esc(POS_LABEL[e.pos] || e.pos) + ' · ' + e.tenure + '시즌 · ' + esc(careerLineOf(e)) + '</div></div>' +
-          '<span class="flex g4"><button type="button" class="btn sm key" data-a="retireNumber" data-pid="' + e.pid + '">영구결번 지정</button><button type="button" class="btn sm" data-a="skipRetireNumber" data-pid="' + e.pid + '">보류</button></span></div>';
+        html += '<div class="fill mb8"><div class="flex top"><span class="pbadge" style="width:42px;height:42px;font-size:15px;font-weight:700">#' + esc(e.no) + '</span>' +
+          '<div class="grow"><div class="pname">' + esc(e.name) + ' <span class="tag amber">영구결번 후보</span></div><div class="pmeta">' + esc(POS_LABEL[e.pos] || e.pos) + ' · ' + e.tenure + '시즌 · ' + esc(careerLineOf(e)) + '</div></div></div>' +
+          '<div class="row-actions mt8"><button type="button" class="btn sm key" data-a="retireNumber" data-pid="' + e.pid + '">영구결번 지정</button><button type="button" class="btn sm" data-a="skipRetireNumber" data-pid="' + e.pid + '">보류</button></div></div>';
       });
       html += '</div>';
     }
@@ -10202,7 +10241,7 @@ function renderRecords() {
       if (!arr.length) return;
       html += '<div class="tiny b mt8" style="color:var(--amberS)">' + esc(t.city + ' ' + t.name) + '</div>';
       arr.forEach(function (e) {
-        html += '<div class="trow" style="grid-template-columns:44px minmax(0,1fr) auto"><span class="num b" style="font-size:17px">#' + esc(e.no) + '</span><span class="ell"><span class="b">' + esc(e.name) + '</span><div class="tiny">' + esc(careerLineOf(e)) + '</div></span><span class="tiny">' + (e.year || '') + ' 지정</span></div>';
+        html += '<div class="trow" style="grid-template-columns:44px minmax(0,1fr) auto"><span class="num b" style="font-size:17px">#' + esc(e.no) + '</span><span class="ell"><span class="b">' + esc(e.name) + '</span><div class="tiny ell">' + esc(careerLineOf(e)) + '</div></span><span class="tiny">' + (e.year || '') + ' 지정</span></div>';
       });
     });
     html += '</div>';
@@ -10219,7 +10258,7 @@ function renderRecords() {
         '<div class="pmeta">' + esc(POS_LABEL[e.pos] || e.pos) + ' · ' + esc(careerLineOf(e)) + (hl.length ? ' · ' + hl.join(' · ') : '') + '</div></div></div>';
     });
     html += '</div>';
-    html += '<div class="tiny mt4">명예의 전당: 통산 WAR 30 이상 또는 MVP·골든글러브·통산 마일스톤(300홈런·1500안타 / 150승·300세이브) 등 · 영구결번: 재직 7시즌 이상 + 팀 레전드 커리어</div>';
+    html += '<div class="tiny mt4">명예의 전당: 통산 WAR 30 이상 또는 MVP·골든글러브·통산 마일스톤(300홈런·1500안타 / 150승·300세이브) 등 · 영구결번: 재직 12시즌+WAR 40 이상, 10시즌+WAR 45·MVP·골든글러브 3회, 투수 120승·1400탈삼진, 2000안타 등 팀 레전드 커리어</div>';
     return html;
   }
   if (sub === 'news') {
@@ -11176,8 +11215,8 @@ function modalOpening(m) {
   var body = '<div class="small">' + s.year + ' 시즌 개막 준비가 끝났습니다.</div>';
   body += '<div class="kv mt8"><div class="k"><div class="lbl">시즌 예산</div><div class="val">' + fmtMoney(s.budget) + '</div></div><div class="k"><div class="lbl">연봉 총액</div><div class="val">' + fmtMoney(calcPayroll(S.league.userTeam)) + '</div></div><div class="k"><div class="lbl">경쟁균형세</div><div class="val">' + (s.cbt.over > 0 ? '+' + s.cbt.over.toFixed(1) : (s.cbt.floor != null && s.cbt.under > 0 ? '-' + s.cbt.under.toFixed(1) : 'OK')) + '</div></div></div>';
   body += '<div class="fill mt8"><div class="small b">모기업 목표: ' + goalLabel(s.goal || (userTeamDef().goal || 5)) + '</div><div class="tiny mt4">구단 신임도 ' + Math.round(userTeamDef().groupTrust || 58) + ' · 팬 여론 ' + Math.round(userTeamDef().fanMood || 60) + ' — 목표 미달이 거듭되면 단장 교체까지 검토됩니다.</div></div>';
-  if (s.newRetiredNums && s.newRetiredNums.length) body += '<div class="sec-title">영구결번 · 레전드</div><div class="fill"><div class="small">' + s.newRetiredNums.map(function (x) { return esc(x.name) + ' #' + esc(x.no || '') + (x.pending ? ' (영구결번 후보 — 기록 탭에서 결정)' : ' (영구결번 지정)'); }).join(' · ') + '</div></div>';
-  if (s.newHof && s.newHof.length) body += '<div class="sec-title">명예의 전당 헌액</div><div class="fill"><div class="small">' + s.newHof.map(function (x) { return esc(x.name) + ' (통산 WAR ' + x.war + ')'; }).join(' · ') + '</div></div>';
+  if (s.newRetiredNums && s.newRetiredNums.length) body += '<div class="sec-title">영구결번 · 레전드</div><div class="fill"><div class="small">' + s.newRetiredNums.map(function (x) { return '[' + esc(teamShort(x.team)) + '] ' + esc(x.name) + ' #' + esc(x.no || '') + (x.pending ? ' (영구결번 후보 — 기록 탭에서 결정)' : ' (영구결번 지정)'); }).join(' · ') + '</div></div>';
+  if (s.newHof && s.newHof.length) body += '<div class="sec-title">명예의 전당 헌액</div><div class="fill"><div class="small">' + s.newHof.map(function (x) { return '[' + esc(teamShort(x.team)) + '] ' + esc(x.name) + ' (통산 WAR ' + x.war + ')'; }).join(' · ') + '</div></div>';
   if (s.returned && s.returned.length) body += '<div class="sec-title">군 복무 복귀</div><div class="fill"><div class="small">' + s.returned.map(function (x) { return esc(x.name) + ' (' + (x.type === 'sangmu' ? '상무' : '현역') + ')'; }).join(', ') + '</div></div>';
   if (s.grown && s.grown.length) body += '<div class="sec-title">성장한 선수</div><div class="fill"><div class="small">' + s.grown.slice(0, 8).map(function (x) { return esc(x.name) + ' +' + x.d + ' → ' + x.to; }).join(' · ') + '</div></div>';
   if (s.declined && s.declined.length) body += '<div class="sec-title">노쇠화</div><div class="fill"><div class="small">' + s.declined.slice(0, 8).map(function (x) { return esc(x.name) + ' ' + x.d + ' → ' + x.to; }).join(' · ') + '</div></div>';
