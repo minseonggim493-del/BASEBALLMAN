@@ -3459,6 +3459,9 @@ var FAN_LINES = {
   group_budget: ['드디어 지갑 열었네', '이 돈으로 FA 하나 더 데려와라', '지원금 받았으니 성적으로 증명하자', '예산 늘었으니 보강 기대된다'],
   group_rebuild: ['리빌딩 유예라니 현실적이네', '유망주 키워서 다시 일어나자', '당분간 성적 압박은 접는 거네', '팬들은 좀 기다려야겠다'],
 
+  /* ── 야수 포지션 전환 ── */
+  pos_change: ['새 포지션 적응 잘될지 걱정되네', '자리 바꿔서라도 주전으로 뛰게 해 주는 게 낫지', '수비 부담 줄이면 방망이가 살아날지도 모르지', '낯선 자리인데 금방 적응하길 바란다', '팀 전력 위해 포지션 바꾼 선수 응원한다'],
+
   /* ── 경쟁균형세 ── */
   cbt_over: ['돈 좀 썼다고 세금까지 내라고?', '이게 다 우승하려고 투자한 거지', '제재금 내더라도 전력 보강이 먼저다'],
   cbt_over_streak: ['2년 연속 초과라니 지명권까지 날아갔네', '제재금에 지명권 하락까지 뼈아프다', '이렇게까지 써야 하나 싶기도'],
@@ -9366,6 +9369,7 @@ function meetStart(type, pid, extra) {
   if (type === 'neg') { M = meetStartNeg(pid, extra && extra.kind || 'resign'); return M; }
   if (type === 'military') { M = meetStartMilitary(pid); return M; }
   if (type === 'role') { M = meetStartRole(pid, extra.role, extra); return M; }
+  if (type === 'pos') { M = meetStartPos(pid); return M; }
   if (type === 'mgr') { M = meetStartMgr(); return M; }
   if (type === 'mgrfire') { M = meetStartFire(); return M; }
   if (type === 'group') { M = meetStartGroup(); return M; }
@@ -10066,6 +10070,348 @@ function meetRoleCounter(accept) {
   M.stage = 'done';
   M.result = { accepted: true, text: applyRoleMeeting(M.roleKind) };
   return M.result;
+}
+
+/* ── 3b) 야수 포지션 전환 면담 ──
+   · 1단계: 현재 포지션을 뺀 8개 야수 포지션 중 목표 선택 (연관/비연관 · 적응 난이도 · 능력치 변화 · 예상 수락 가능성 미리보기)
+   · 2단계: 설득 멘트(각 1회)로 확률을 올린 뒤 전환 제안 → 수락 / 조건부 역제안(주전 보장·적응 기간 배려) / 거절
+   · 수락: p.pos 변경 · p.posHistory 기록 · 능력치/사기 반영 · 라인업 자동 보정 · [포지션 전환] 기사
+   · 거절: 사기 하락 · p.posCooldown 12경기 쿨타임 (시즌 중 전환 완료 선수는 그 시즌 재면담 불가) */
+var POS_COOLDOWN_ROUNDS = 12;
+var POS_CORE = ['SS', 'CF', 'C'];
+var POS_INF = ['1B', '2B', '3B', 'SS'];
+var POS_OF = ['LF', 'CF', 'RF'];
+var POS_EASY_PAIRS = { 'SS|2B': 1, '2B|SS': 1, '2B|3B': 1, '3B|2B': 1, 'LF|CF': 1, 'CF|LF': 1, 'LF|RF': 1, 'RF|LF': 1, 'CF|RF': 1, 'RF|CF': 1 };
+var POS_PERSUADE = [
+  { id: 'team', label: '팀 전력상 필요성 설명' },
+  { id: 'chance', label: '주전 출장 기회 보장' },
+  { id: 'career', label: '수비 부담 완화·커리어 연장 강조' },
+  { id: 'bonus', label: '보너스·사기 케어' }
+];
+function posMeetBlock(p) {
+  if (!p) return null;
+  var cd = p.posCooldown;
+  if (cd && S.league && cd.season === S.league.year) {
+    if (cd.done) return { reason: 'done', left: 0 };
+    var left = (cd.untilRound || 0) - ((S.league.round) || 0);
+    if (left > 0) return { reason: 'breakdown', left: left };
+  }
+  return null;
+}
+function posChangeCalc(from, to) {
+  var related = relatedPos(from, to);
+  var special = (from === 'C' && (to === '1B' || to === 'DH'));
+  var diff, defDelta, cDelta = 0, pDelta = 0, note = '';
+  var key = from + '|' + to;
+  if (related) {
+    if (POS_EASY_PAIRS[key]) { diff = '쉬움'; defDelta = 0; note = '연관 포지션 — 수비 감각을 거의 그대로 살릴 수 있는 이동'; }
+    else { diff = '보통'; defDelta = -1; note = '연관 포지션 — 짧은 적응 기간이면 자리 잡을 수 있는 이동'; }
+  } else if (special) {
+    diff = '보통'; defDelta = (to === '1B' ? -1 : 0); note = '포수에서 수비 부담이 적은 자리로 이동 — 체력 관리에 유리';
+  } else {
+    diff = '어려움';
+    var fromIF = POS_INF.indexOf(from) >= 0, toIF = POS_INF.indexOf(to) >= 0;
+    var fromOF = POS_OF.indexOf(from) >= 0, toOF = POS_OF.indexOf(to) >= 0;
+    if (to === 'DH') { defDelta = 0; note = '비연관 포지션 — 지명타자는 수비 부담이 없지만 출전 역할이 제한됨'; }
+    else if (to === 'C') { defDelta = -5; note = '비연관 포지션 — 포수는 배터리·블로킹·송구까지 새로 익혀야 함'; }
+    else if (from === 'C') { defDelta = -4; note = '비연관 포지션 — 포수에서 외야로 나가는 큰 전환'; }
+    else if ((fromIF && toOF) || (fromOF && toIF)) { defDelta = -4; note = '비연관 포지션 — 내야↔외야 전환은 타구 판단·송구 각도부터 다시 익혀야 함'; }
+    else { defDelta = -3; note = '비연관 포지션 — 수비 위치·송구 동선이 달라 적응이 필요함'; }
+  }
+  /* DH/1B 전환은 수비 부담 경감으로 컨택/파워 +1 소폭 보정 */
+  if (to === 'DH') cDelta = 1;
+  else if (to === '1B') pDelta = 1;
+  return {
+    from: from, to: to, related: related, special: special, diff: diff,
+    defDelta: defDelta, cDelta: cDelta, pDelta: pDelta, note: note,
+    coreOut: POS_CORE.indexOf(from) >= 0, toCore: POS_CORE.indexOf(to) >= 0,
+    hard: (diff === '어려움') || POS_CORE.indexOf(from) >= 0
+  };
+}
+function posDeltaText(plan, dDef) {
+  var d = (dDef != null ? dDef : plan.defDelta);
+  var parts = [];
+  parts.push(d === 0 ? '수비 변동 없음' : '수비 ' + (d > 0 ? '+' : '') + d);
+  if (plan.cDelta) parts.push('컨택 ' + (plan.cDelta > 0 ? '+' : '') + plan.cDelta);
+  if (plan.pDelta) parts.push('파워 ' + (plan.pDelta > 0 ? '+' : '') + plan.pDelta);
+  return parts.join(' · ');
+}
+function posBaseProb(p, target, plan) {
+  plan = plan || posChangeCalc(p.pos, target);
+  var starter = p.lvl === 1 && isInUserLineup(p);
+  var prob;
+  if (plan.related) prob = plan.diff === '쉬움' ? 0.68 : 0.56;
+  else if (plan.special) prob = 0.50;
+  else prob = 0.30;
+  if (target === 'DH' || target === '1B') prob += 0.08;
+  if (p.age <= 23) prob += 0.10;
+  else if (p.age <= 25) prob += 0.05;
+  else if (p.age >= 33) prob -= (target === 'DH' || target === '1B') ? 0.02 : 0.12;
+  else if (p.age >= 29) prob -= (target === 'DH' || target === '1B') ? 0 : 0.05;
+  if (p.pers === 'loyal') prob += 0.08;
+  else if (p.pers === 'pro') prob += 0.05;
+  else if (p.pers === 'glory') prob += starter ? 0 : 0.04;
+  else if (p.pers === 'money') prob -= 0.03;
+  prob += ((p.loyal || 50) - 50) / 400;
+  prob += ((p.morale || 60) - 60) / 500;
+  if (starter) {
+    prob -= 0.10;
+    if (plan.coreOut) prob -= 0.10;
+  } else {
+    prob += 0.10;
+    if (p.lvl === 2) prob += 0.04;
+  }
+  if (plan.coreOut && ovr(p) >= 70) prob -= 0.06;
+  if (plan.toCore && !plan.related) prob -= 0.08;
+  return clamp(prob, 0.05, 0.93);
+}
+function posPersuadeAdd(p, target, plan, id) {
+  plan = plan || posChangeCalc(p.pos, target);
+  var starter = p.lvl === 1 && isInUserLineup(p);
+  if (id === 'team') {
+    var v = p.pers === 'loyal' ? 0.15 : p.pers === 'pro' ? 0.11 : p.pers === 'glory' ? 0.07 : 0.04;
+    return v + (starter ? 0.02 : 0.03);
+  }
+  if (id === 'chance') {
+    if (!starter) return p.pers === 'glory' ? 0.22 : 0.17;
+    return 0.05;
+  }
+  if (id === 'career') {
+    var c = 0.06;
+    if (p.age >= 29) c += 0.10;
+    if (target === 'DH' || target === '1B') c += 0.05;
+    if (p.pers === 'pro') c += 0.03;
+    if (plan.defDelta <= -3 && p.age < 29) c -= 0.03;
+    return clamp(c, 0.02, 0.26);
+  }
+  if (id === 'bonus') return p.pers === 'money' ? 0.15 : 0.07;
+  return 0;
+}
+function posMaxProb(p, target, plan) {
+  plan = plan || posChangeCalc(p.pos, target);
+  var v = posBaseProb(p, target, plan);
+  for (var i = 0; i < POS_PERSUADE.length; i++) v += posPersuadeAdd(p, target, plan, POS_PERSUADE[i].id);
+  return clamp(v, 0.04, 0.96);
+}
+function posPreviewFor(p, target) {
+  var plan = posChangeCalc(p.pos, target);
+  var base = posBaseProb(p, target, plan);
+  var max = posMaxProb(p, target, plan);
+  return { plan: plan, base: base, max: max };
+}
+function posCurrentProb(m) {
+  if (!m || m.type !== 'pos') return 0;
+  var p = P.get(m.pid);
+  var plan = m.plan || posChangeCalc(p.pos, m.target);
+  var v = (m.baseProb != null ? m.baseProb : posBaseProb(p, m.target, plan));
+  for (var i = 0; i < POS_PERSUADE.length; i++) {
+    var id = POS_PERSUADE[i].id;
+    if (m.used && m.used[id]) v += (m.adds && m.adds[id]) || 0;
+  }
+  return clamp(v, 0.04, 0.96);
+}
+function posInitReactLine(p, target, plan) {
+  var starter = p.lvl === 1 && isInUserLineup(p);
+  var fromL = POS_LABEL[plan.from] || plan.from, toL = POS_LABEL[target] || target;
+  if (plan.related && plan.diff === '쉬움') {
+    if (p.pers === 'loyal') return '"' + fromL + '에서 ' + toL + '(으)로요? 팀이 필요하다면 기꺼이 옮기겠습니다."';
+    if (starter && plan.coreOut) return '"익숙한 자리긴 하지만… 주전으로 뛰고 있는데 자리를 옮기는 건 고민됩니다."';
+    return '"그 정도 이동은 어렵지 않습니다. 적응 금방 하겠습니다."';
+  }
+  if (plan.special) return '"포수에서 ' + toL + '(으)로요? 수비 부담은 줄겠지만, 자리를 옮기는 건 쉽게 결정할 일이 아닙니다."';
+  if (plan.toCore) return '"' + toL + '는 아무나 뛰는 자리가 아닙니다. 제가 감당할 수 있을지 자신이 없네요."';
+  if (plan.coreOut && starter) return '"지금 ' + fromL + ' 주전으로 뛰고 있습니다. 핵심 자리를 비우고 ' + toL + '(으)로 가라는 건… 쉽게 받아들일 수 없습니다."';
+  if (starter) return '"지금 자리도 만족스럽습니다만… ' + toL + '(으)로 가라면 부담이 큽니다."';
+  if (p.age >= 32) return '"이 나이에 새 포지션을 배우는 건 부담스럽습니다. 그래도 이야기는 들어보겠습니다."';
+  return '"' + toL + '는 아직 해본 적이 없습니다. 잘할 수 있을지 걱정되네요."';
+}
+function posAcceptLine(p, target, plan) {
+  if (plan.related && plan.diff === '쉬움') return '좋습니다. 금방 적응해서 새 자리에서 최선을 다하겠습니다!';
+  if (plan.special) return '알겠습니다. 체력 관리를 잘해서 오래 뛰는 선수가 되겠습니다.';
+  return '알겠습니다. 낯선 자리지만 팀을 위해 해보겠습니다.';
+}
+function posRejectLine(p, target, plan) {
+  if (plan.coreOut) return '지금 자리에서 할 수 있는 게 최선입니다. 이번 제안은 받아들이기 어렵습니다.';
+  if (plan.toCore) return '그 자리는 아직 제 자리가 아닙니다. 지금 자리에 집중하겠습니다.';
+  if (p.age >= 32) return '이 나이에 새 포지션은 무리입니다. 미안하지만 사양하겠습니다.';
+  return '지금 자리가 더 편합니다. 이번 제안은 정중히 사양하겠습니다.';
+}
+function meetStartPos(pid) {
+  var p = P.get(pid);
+  var m = { type: 'pos', pid: pid, stage: 'target', target: null, plan: null, log: [], used: {}, adds: {}, baseProb: 0, mod: 0, counterType: null, counterOffered: false, result: null };
+  if (!p) { M = meetErr(m, '선수를 찾을 수 없습니다.'); return M; }
+  if (p.team !== S.league.userTeam) { M = meetErr(m, '우리 구단 소속 선수만 포지션 전환 면담을 할 수 있습니다.'); return M; }
+  if (!isActive(p) || p.retired) { M = meetErr(m, '현역 선수만 포지션 전환 면담을 할 수 있습니다.'); return M; }
+  if (p.pos === 'P') { M = meetErr(m, '투수는 보직 변경 면담으로 선발·불펜·마무리 보직을 조정합니다.'); return M; }
+  var blk = posMeetBlock(p);
+  if (blk) {
+    if (blk.reason === 'done') { M = meetErr(m, '이번 시즌 이미 포지션 전환을 완료한 선수입니다. 다음 시즌에 다시 면담할 수 있습니다.'); return M; }
+    M = meetErr(m, '포지션 전환 면담 결렬 쿨타임 중입니다. ' + blk.left + '경기 후 재면담 가능합니다.'); return M;
+  }
+  M = m;
+  var starter = p.lvl === 1 && isInUserLineup(p);
+  var opening;
+  if (p.lvl === 2) opening = '"2군에서 뛰고 있는 ' + p.name + '입니다. 포지션 이야기라면… 들어보겠습니다."';
+  else if (starter) opening = '"단장님, 지금 1군에서 뛰고 있는데 포지션 전환이라니요… 무슨 말씀이신지 듣겠습니다."';
+  else opening = '"부르셨습니까, 단장님. 출전 기회에 관한 이야기라면 언제든 듣겠습니다."';
+  meetLog('p', p.name + ': ' + opening);
+  meetLog('sys', (POS_SHORT[p.pos] || p.pos) + ' · ' + p.age + '세 · 종합 ' + ovr(p) + ' · ' + (p.lvl === 1 ? (starter ? '1군 주전' : '1군 백업') : '2군') + ' · 만족도 ' + Math.round(p.morale) + ' · 충성도 ' + Math.round(p.loyal) + ' · ' + PERS_LABEL[p.pers]);
+  meetLog('sys', '목표 포지션을 고르면 적응 난이도·능력치 변화·예상 수락 가능성을 미리 보여 드립니다.');
+  return m;
+}
+function posChooseTarget(target) {
+  if (!M || M.type !== 'pos' || M.stage !== 'target') return null;
+  var p = P.get(M.pid); if (!p) return null;
+  if (target === p.pos || POS_ORDER.indexOf(target) < 0) return null;
+  var pv = posPreviewFor(p, target);
+  M.target = target; M.plan = pv.plan; M.baseProb = pv.base; M.stage = 'persuade'; M.used = {}; M.adds = {}; M.mod = 0;
+  meetLog('gm', '"' + p.name + ', ' + POS_LABEL[target] + '(으)로 포지션을 전환하는 건 어떻습니까? ' + pv.plan.note + '."');
+  meetLog('p', p.name + ': ' + posInitReactLine(p, target, pv.plan));
+  return M;
+}
+function posPersuade(id) {
+  if (!M || M.type !== 'pos' || M.stage !== 'persuade') return null;
+  if (M.used[id]) return null;
+  var p = P.get(M.pid); var target = M.target; var plan = M.plan;
+  var opt = null; for (var i = 0; i < POS_PERSUADE.length; i++) if (POS_PERSUADE[i].id === id) opt = POS_PERSUADE[i];
+  if (!opt) return null;
+  var add = posPersuadeAdd(p, target, plan, id);
+  var line, resp;
+  if (id === 'team') {
+    line = '"지금 팀 전력에는 ' + POS_LABEL[target] + ' 쪽이 더 절실합니다. 팀을 위해 힘을 보태 주십시오."';
+    resp = p.pers === 'loyal' ? '"팀이 절실하다면 제가 나서야죠. 해보겠습니다."' : p.pers === 'pro' ? '"구단 방침이라면 따르겠습니다. 새 자리에서 최선을 다하죠."' : '"팀 사정은 알겠습니다. 그래도 쉽게 결정할 문제는 아닙니다."'; 
+  } else if (id === 'chance') {
+    if (p.lvl === 1 && isInUserLineup(p)) {
+      line = '"새 포지션에서도 주전으로 뛸 기회를 보장하겠습니다. 자리는 본인이 지켜내면 됩니다."';
+      resp = '"이미 주전이지만, 새 자리에서도 기회를 보장해 주신다면 부담은 덜하네요."'; 
+    } else {
+      line = '"새 포지션에서 주전으로 뛸 기회를 보장하겠습니다. 1군에서 자리를 잡아 보십시오."';
+      resp = p.pers === 'glory' ? '"주전 기회라면 이야기가 달라지죠! 새 자리에서 증명해 보이겠습니다."' : '"1군에서 뛸 기회를 주신다면 해보겠습니다. 최선을 다하겠습니다."'; 
+    }
+  } else if (id === 'career') {
+    line = '"수비 부담을 덜어 주면 방망이에 더 집중하고 선수 생활도 길게 갈 수 있습니다."';
+    if (plan.defDelta <= -3 && p.age < 29) resp = '"수비 부담이 줄어드는 이동은 아니지 않습니까… 그래도 선수 생활을 생각하면 고민해 보겠습니다."'; 
+    else if (p.age >= 29 || target === 'DH' || target === '1B') resp = '"그 말씀은 맞습니다. 몸을 아끼면서 더 오래 뛰려면 옮겨 보는 것도 방법이죠."'; 
+    else resp = '"커리어를 생각하면 나쁘지 않은 선택이네요. 생각해 보겠습니다."'; 
+  } else {
+    line = '"새 포지션에 적응하는 동안 구단이 사기 케어와 지원을 아끼지 않겠습니다."';
+    if (p.pers === 'money') resp = '"지원을 확실히 해 주신다면 마음이 조금 움직이네요."'; 
+    else resp = '"그 정도 배려라면 새 자리에서 힘내 볼 수 있겠습니다."'; 
+    p.morale = clamp((p.morale || 60) + 6, 0, 100);
+    meetLog('sys', '사기 케어: 선수 만족도 +6 (' + Math.round(p.morale) + ')');
+  }
+  M.used[id] = true; M.adds[id] = add; M.mod = round2((M.mod || 0) + add);
+  meetLog('gm', line);
+  meetLog('p', p.name + ': ' + resp);
+  meetLog('sys', '설득 효과 +' + Math.round(add * 100) + '%p → 현재 예상 수락 가능성 ' + Math.round(posCurrentProb(M) * 100) + '%');
+  return { add: add, prob: posCurrentProb(M) };
+}
+function posOffer() {
+  if (!M || M.type !== 'pos' || M.stage !== 'persuade') return null;
+  var p = P.get(M.pid); if (!p) return null;
+  var target = M.target, plan = M.plan;
+  var prob = posCurrentProb(M);
+  meetLog('gm', '"' + p.name + ', ' + POS_LABEL[target] + '(으)로 전환해 주십시오. 구단이 전폭 지원하겠습니다."');
+  var roll = R();
+  M.roll = roll;
+  if (roll < prob) {
+    M.stage = 'done';
+    meetLog('p', p.name + ': "' + posAcceptLine(p, target, plan) + '"');
+    M.result = applyPosChange(p, target, plan, {});
+    return M.result;
+  }
+  if (plan.hard && !M.counterOffered && prob >= 0.18) {
+    M.counterOffered = true;
+    M.stage = 'counter';
+    M.counterType = (p.lvl === 1 && !isInUserLineup(p)) ? 'start' : 'grace';
+    if (M.counterType === 'start') {
+      meetLog('p', p.name + ': "전환은 하겠습니다. 다만 새 포지션에서 주전으로 뛸 기회를 보장해 주십시오. 그게 아니면 받아들이기 어렵습니다."');
+    } else {
+      meetLog('p', p.name + ': "전환하겠습니다. 다만 이번 시즌은 수비 적응 기간으로 보고, 수비 하락을 덜어 주시고 적응할 시간을 주십시오."');
+    }
+    return { counter: true, type: M.counterType };
+  }
+  M.stage = 'done';
+  meetLog('p', p.name + ': "' + posRejectLine(p, target, plan) + '"');
+  M.result = applyPosReject(p, '');
+  return M.result;
+}
+function posCounterReply(ok) {
+  if (!M || M.type !== 'pos' || M.stage !== 'counter') return null;
+  var p = P.get(M.pid); var target = M.target, plan = M.plan;
+  if (!ok) {
+    meetLog('gm', '"그 조건까지는 받아들일 수 없습니다. 이번 건은 없던 일로 합시다."');
+    meetLog('p', p.name + ': "알겠습니다. 그럼 지금 자리에서 열심히 하겠습니다."');
+    M.stage = 'done';
+    M.result = applyPosReject(p, '선수 측 조건을 구단이 거절해 포지션 전환이 무산됐습니다. ');
+    return M.result;
+  }
+  if (M.counterType === 'start') meetLog('gm', '"좋습니다. 새 포지션에서 주전으로 뛸 기회를 보장하겠습니다."');
+  else meetLog('gm', '"좋습니다. 이번 시즌은 수비 적응 기간으로 보고 하락폭을 덜어 주겠습니다."');
+  meetLog('p', p.name + ': "' + posAcceptLine(p, target, plan) + '"');
+  M.stage = 'done';
+  M.result = applyPosChange(p, target, plan, { counter: M.counterType });
+  return M.result;
+}
+function applyPosReject(p, extra) {
+  p.morale = clamp((p.morale || 60) - 6, 0, 100);
+  p.posCooldown = { season: S.league.year, untilRound: (S.league.round || 0) + POS_COOLDOWN_ROUNDS };
+  persist('players');
+  return { accepted: false, pid: p.id, text: (extra || '') + p.name + '이(가) 포지션 전환을 거절했습니다. 선수 만족도가 내려갔고, ' + POS_COOLDOWN_ROUNDS + '경기 후 재면담할 수 있습니다.' };
+}
+function posAdjustLineup(p, oldPos, targetPos, opts) {
+  opts = opts || {};
+  var cfg = S.teamCfg; if (!cfg || !Array.isArray(cfg.lineup)) return 'none';
+  var lu = cfg.lineup, i;
+  var idx = -1;
+  for (i = 0; i < lu.length; i++) if (lu[i].pid === p.id) { idx = i; break; }
+  if (idx < 0) {
+    if (opts.counter === 'start' && p.lvl === 1) {
+      for (i = 0; i < lu.length; i++) if (lu[i].pos === targetPos) { lu[i].pid = p.id; return 'moved'; }
+    }
+    return 'none';
+  }
+  var cur = lu[idx].pos;
+  if (cur === targetPos) return 'same';
+  var tIdx = -1;
+  for (i = 0; i < lu.length; i++) if (i !== idx && lu[i].pos === targetPos) { tIdx = i; break; }
+  if (tIdx >= 0) {
+    lu[tIdx].pos = cur;
+    lu[idx].pos = targetPos;
+    return 'swapped';
+  }
+  lu[idx].pos = targetPos;
+  return 'moved';
+}
+function applyPosChange(p, target, plan, opts) {
+  opts = opts || {};
+  var old = p.pos;
+  var dDef = plan.defDelta;
+  if (opts.counter === 'grace' && dDef < 0) dDef = dDef + 1;
+  p.posHistory = p.posHistory || [];
+  p.posHistory.push({ season: S.league.year, round: S.league.round || 0, from: old, to: target });
+  p.pos = target;
+  p.r.d = clamp((p.r.d || 0) + dDef, 1, 99);
+  if (plan.cDelta) p.r.c = clamp((p.r.c || 0) + plan.cDelta, 1, 99);
+  if (plan.pDelta) p.r.p = clamp((p.r.p || 0) + plan.pDelta, 1, 99);
+  p.morale = clamp((p.morale || 60) + (opts.counter === 'start' ? 6 : 4), 0, 100);
+  p.loyal = clamp((p.loyal || 50) + 2, 0, 100);
+  p.posCooldown = { season: S.league.year, untilRound: 0, done: true, round: S.league.round || 0 };
+  p.posAdapt = (opts.counter === 'grace') ? { season: S.league.year, untilRound: (S.league.round || 0) + 30 } : null;
+  var luRes = posAdjustLineup(p, old, target, opts);
+  if (S.teamCfg && S.teamCfg.lineup) sanitizeUserTeam();
+  var tid = p.team;
+  var fromL = POS_LABEL[old] || old, toL = POS_LABEL[target] || target;
+  var deltaTxt = posDeltaText(plan, dDef);
+  var condTxt = opts.counter === 'start' ? ' 구단은 새 포지션 주전 출전 기회를 보장했다.' : opts.counter === 'grace' ? ' 구단은 이번 시즌을 수비 적응 기간으로 정해 하락폭을 1만큼 덜어 줬다.' : '';
+  var diffTxt = plan.related ? '연관 포지션 이동' : (plan.special ? '포수에서 수비 부담이 적은 자리로의 이동' : '비연관 포지션 전환');
+  var luTxt = luRes === 'swapped' ? ' 라인업에서는 ' + toL + ' 자리로 옮겨 바로 출전한다.' : luRes === 'moved' ? ' 라인업 ' + toL + ' 자리에 배치됐다.' : '';
+  addArt('pos', '[포지션 전환]', p.name + ', ' + fromL + '→' + toL + ' 포지션 전환… ' + teamFullName(tid) + ' 수비 재편',
+    teamFullName(tid) + '이(가) ' + p.name + '(' + p.age + '세)을(를) ' + fromL + '에서 ' + toL + '(으)로 전환한다. ' + diffTxt + '으로 적응 난이도는 "' + plan.diff + '". 능력치 변화는 ' + deltaTxt + '.' + condTxt + luTxt,
+    fanReact('pos_change'), true);
+  persist('players', 'team', 'news');
+  return { accepted: true, pid: p.id, from: old, to: target, diff: plan.diff, defDelta: dDef, lineup: luRes,
+    text: p.name + '을(를) ' + fromL + '에서 ' + toL + '(으)로 전환했습니다. (' + plan.diff + ' · ' + deltaTxt + ') ' + (opts.counter === 'start' ? '주전 출전 기회를 보장했습니다. ' : opts.counter === 'grace' ? '이번 시즌 수비 적응 기간 배려를 약속했습니다. ' : '') + '이번 시즌은 추가 전환 면담이 불가합니다.' };
 }
 
 /* ── 4) 감독 운영 기조 면담 ── */
@@ -11873,6 +12219,7 @@ function modalPlayer(m) {
   body += '<div class="sec-title">계약 · 등록 정보</div><div class="fill"><div class="small">연봉 <b>' + frSalTxt + '</b> · ' + ctMain + (p.bonus ? ' · 계약금 ' + (p.foreign ? fmtUsd(p.bonus) : fmtMoney(p.bonus)) : '') + (p.opt ? ' · 연간 옵션 ' + (p.foreign ? fmtUsd(p.opt) : fmtMoney(p.opt)) : '') + '<br>경쟁균형세 반영액 <b>' + fmtMoney(cbtAmtOf(p)) + '</b> · 이 구단 재직 <b>' + (p.tenure || 0) + '시즌</b>' + (p.faCount ? ' · FA ' + p.faCount + '회' + (faGradeOf(p) ? ' (당해 ' + faGradeOf(p) + '등급)' : '') : '') + '</div>' +
     '<div class="tiny mt4">군 복무: ' + (MIL_LABEL[p.mil] || '-') + (isServing(p) ? ' (복무 ' + p.milLeft + '시즌 남음 · 68명 정원·경쟁균형세·FA 보호명단 제외)' : p.mil === 'none' ? ' — 만 19~27세, 군입대 면담 가능' : '') + '</div>' +
     ((!p.foreign && !p.foster && (p.faLeft || 0) > 0) ? '<div class="tiny mt4">FA 서비스타임 — 1군 등록 ' + regD + '/145일' + (p.lvl === 2 ? ' (2군 등록 중: 등록일수 미적산)' : '') + ' · 145일 이상 등록 시 그 시즌 1년 인정(초과분 소멸), 145일 미만이면 다음 시즌으로 합산 이월</div>' : '') +
+    ((p.posHistory && p.posHistory.length) ? '<div class="tiny mt4">포지션 전환 이력: ' + p.posHistory.map(function (h) { return (POS_LABEL[h.from] || h.from) + '→' + (POS_LABEL[h.to] || h.to) + ' (' + h.season + ')'; }).join(' · ') + '</div>' : '') +
     (p.asia ? '<div class="tiny mt4">프로야구 아시아쿼터 규정: 1년 단년 계약 고정(다년계약 불가 · 상한 $' + asiaCapUsd(p) + '만) — 오프시즌 재계약에서 1년 계약을 협상합니다.</div>' : '') +
     (p.foster ? '<div class="tiny mt4 text-red">육성선수 — 구단 보유 정원 68명 계산에서 제외·FA 보상선수 대상 제외. ' + (fosterRegOpen() ? '[정식선수 등록] 후 1군 콜업이 가능합니다.' : FOSTER_REG_NOTICE + '합니다. (정규시즌 ' + FOSTER_REG_ROUND + '경기 이후 개방)') + '</div>' : '') +
     (postElig ? '<div class="tiny mt4">MLB 포스팅 자격 충족 — 프로야구 ' + postingServiceYears(p) + '시즌 등록 · 예상 MLB 계약 $' + postOff.mlbUsd.toLocaleString('ko-KR') + '만 → 이적료 ' + fmtMoney(postOff.feeEok) + ' · 연봉 예산 +' + fmtMoney(postOff.credit) + (postingWindowOpen() ? '' : ' (오프시즌 신청 가능)') + '</div>' : '') + '</div>';
@@ -11904,6 +12251,15 @@ function modalPlayer(m) {
     }
     if (eligibleForMilitary(p)) acts.push('<button type="button" class="btn" data-a="meetMil" data-pid="' + p.id + '">군입대 면담</button>');
     if (eligibleForRetireTalk(p)) acts.push('<button type="button" class="btn" data-a="meetRetire" data-pid="' + p.id + '">은퇴 권유 면담</button>');
+    if (!p.retired && p.pos !== 'P') {
+      var pblk = posMeetBlock(p);
+      if (pblk) {
+        if (pblk.reason === 'done') acts.push('<button type="button" class="btn" data-a="meetPos" data-pid="' + p.id + '" disabled>포지션 전환 면담 (이번 시즌 완료)</button><span class="tag ghost">이번 시즌 전환 완료</span>');
+        else acts.push('<button type="button" class="btn" data-a="meetPos" data-pid="' + p.id + '" disabled>포지션 전환 면담 (' + pblk.left + '경기 후 재면담)</button><span class="tag red">결렬 쿨타임</span>');
+      } else {
+        acts.push('<button type="button" class="btn" data-a="meetPos" data-pid="' + p.id + '">포지션 전환 면담</button>');
+      }
+    }
     if (p.foreign) acts.push('<button type="button" class="btn danger" data-a="waiveForeign" data-pid="' + p.id + '">웨이버 공시</button>');
     else if (isActive(p)) acts.push('<button type="button" class="btn danger" data-a="releaseDomestic" data-pid="' + p.id + '">방출</button>');
     if (!p.foreign && (p.tenure || 0) >= 7 && isActive(p) && teamById(tid).franchiseEx !== p.id) acts.push('<button type="button" class="btn" data-a="franchiseSet" data-pid="' + p.id + '">프랜차이즈 예외 지정</button>');
@@ -12874,6 +13230,52 @@ function renderMeetModal() {
     }
     return sheetHtml(title, body, foot, false, sub);
   }
+  /* ─ 야수 포지션 전환 면담 ─ */
+  if (m.type === 'pos') {
+    title = '포지션 전환 면담 · ' + p.name;
+    var posStarter = p.lvl === 1 && isInUserLineup(p);
+    sub = (POS_LABEL[p.pos] || p.pos) + ' · ' + p.age + '세 · ' + (p.lvl === 1 ? (posStarter ? '1군 주전' : '1군 백업') : '2군') + ' · 종합 ' + ovr(p) + ' · ' + PERS_LABEL[p.pers];
+    body += chatHtml(m.log);
+    if (m.stage === 'target') {
+      body += '<div class="sec-title">목표 포지션 선택 (현재 ' + esc(POS_LABEL[p.pos] || p.pos) + ' 제외)</div>';
+      POS_ORDER.forEach(function (tp) {
+        if (tp === p.pos) return;
+        var pv = posPreviewFor(p, tp);
+        var pl = pv.plan;
+        var diffTag = pl.diff === '쉬움' ? 'green' : pl.diff === '보통' ? 'amber' : 'red';
+        var relTxt = pl.related ? '연관 포지션' : (pl.special ? '포수→1B/DH' : '비연관 포지션');
+        body += '<button type="button" class="btn block" style="margin-bottom:8px;text-align:left;display:flex;justify-content:space-between;gap:8px;align-items:center" data-a="meetPosTarget" data-pos="' + tp + '">' +
+          '<span style="min-width:0"><b>' + esc(POS_LABEL[tp]) + '</b> <span class="tag ' + diffTag + '">' + esc(pl.diff) + '</span> <span class="tag ghost">' + esc(relTxt) + '</span><br>' +
+          '<span class="tiny">' + esc(posDeltaText(pl)) + ' · 수락 ' + Math.round(pv.base * 100) + '% (설득 시 최대 ' + Math.round(pv.max * 100) + '%)</span></span>' +
+          '<span class="tiny nowrap">선택 ▸</span></button>';
+      });
+      body += '<div class="tiny mt8">변화 수치는 전환 수락 시 적용되는 예상치입니다. 2단계에서 설득 멘트로 수락 가능성을 높일 수 있습니다.</div>';
+      foot = '<button type="button" class="btn" data-a="meetQuit">면담 취소</button>';
+    } else if (m.stage === 'persuade') {
+      var planP = m.plan;
+      var curP = posCurrentProb(m);
+      body += '<div class="sec-title">전환 미리보기 · ' + esc(POS_LABEL[p.pos] || p.pos) + ' → ' + esc(POS_LABEL[m.target] || m.target) + '</div>' +
+        '<div class="fill"><div class="small"><span class="tag ' + (planP.diff === '쉬움' ? 'green' : planP.diff === '보통' ? 'amber' : 'red') + '">난이도 ' + esc(planP.diff) + '</span> <span class="tag ghost">' + (planP.related ? '연관 포지션' : (planP.special ? '포수→1B/DH' : '비연관 포지션')) + '</span></div>' +
+        '<div class="tiny mt4">' + esc(planP.note) + '</div>' +
+        '<div class="small mt4">능력치 변화 <b>' + esc(posDeltaText(planP)) + '</b></div>' +
+        '<div class="tiny mt4">현재 예상 수락 가능성 <b>' + Math.round(curP * 100) + '%</b>' + (planP.hard ? ' · 조건이 까다로워 거절 시 조건부 역제안이 올 수 있습니다' : '') + '</div></div>';
+      body += '<div class="sec-title">설득 멘트 (각 1회)</div><div class="flex wrap g6">' + POS_PERSUADE.map(function (x) {
+        var usable = !m.used[x.id];
+        var addTxt = posPersuadeAdd(p, m.target, planP, x.id);
+        return '<button type="button" class="chip" data-a="meetPosPersuade" data-id="' + x.id + '"' + (usable ? '' : ' disabled style="opacity:.4"') + '>' + esc(x.label) + ' <span class="tiny">+' + Math.round(addTxt * 100) + '%p</span></button>';
+      }).join('') + '</div>';
+      foot = '<button type="button" class="btn" data-a="meetQuit">면담 취소</button><button type="button" class="btn key" data-a="meetPosOffer">전환 제안</button>';
+    } else if (m.stage === 'counter') {
+      var ct = m.counterType === 'start' ? '새 포지션에서 주전 출전 기회 보장' : '이번 시즌 수비 적응 기간 배려 (수비 하락폭 1 완화 · 적응 기간 30경기)';
+      body += '<div class="fill mt8" style="background:var(--fill2)"><div class="small b">선수의 조건부 역제안: ' + esc(ct) + '</div><div class="tiny mt4">수락하면 ' + esc(POS_LABEL[p.pos] || p.pos) + ' → ' + esc(POS_LABEL[m.target] || m.target) + ' 전환이 확정됩니다. 거절하면 전환이 무산되고 ' + POS_COOLDOWN_ROUNDS + '경기 쿨타임이 적용됩니다.</div></div>';
+      foot = '<button type="button" class="btn" data-a="meetPosCounter" data-ok="0">조건 거절</button><button type="button" class="btn key" data-a="meetPosCounter" data-ok="1">조건 수락하고 전환</button>';
+    } else {
+      var pres = m.result || {};
+      body += '<div class="fill mt12" style="background:' + (pres.accepted ? 'var(--team-tint)' : 'var(--fill2)') + '"><div class="h3">' + (pres.accepted ? '포지션 전환 확정' : '전환 불발') + '</div><div class="small mt4">' + esc(pres.text || '') + '</div></div>';
+      foot = '<button type="button" class="btn key" data-a="closeModal">확인</button>';
+    }
+    return sheetHtml(title, body, foot, false, sub);
+  }
   /* ─ 모그룹 회의 ─ */
   if (m.type === 'group') {
     title = '모그룹 회의';
@@ -13182,6 +13584,15 @@ var ACTIONS = {
   },
   meetMil: function (ds) { closeModal(); meetStart('military', ds.pid); openModal({ type: 'meet' }); },
   meetRetire: function (ds) { closeModal(); meetStart('retire', ds.pid); openModal({ type: 'meet' }); },
+  meetPos: function (ds) {
+    var px = P.get(ds.pid); if (!px) return;
+    var blk = posMeetBlock(px);
+    if (blk) {
+      toast(blk.reason === 'done' ? '이번 시즌 이미 포지션 전환을 완료한 선수입니다' : '포지션 전환 면담 결렬 쿨타임 중 — ' + blk.left + '경기 후 재면담 가능합니다');
+      return;
+    }
+    closeModal(); meetStart('pos', ds.pid); openModal({ type: 'meet' });
+  },
   negMeet: function (ds) {
     /* FA 협상 결렬 쿨타임 가드 — 토스트로 안내하고 모달을 열지 않는다 */
     var kindG = ds.kind || 'resign';
@@ -13552,6 +13963,10 @@ var ACTIONS = {
   },
   meetRoleOpt: function (ds) { meetRoleChoose(ds.id); renderModal(); },
   meetRoleCounter: function (ds) { meetRoleCounter(ds.ok === '1'); renderModal(); },
+  meetPosTarget: function (ds) { posChooseTarget(ds.pos); renderModal(); },
+  meetPosPersuade: function (ds) { posPersuade(ds.id); renderModal(); },
+  meetPosOffer: function () { posOffer(); renderModal(); },
+  meetPosCounter: function (ds) { posCounterReply(ds.ok === '1'); render(); renderModal(); },
   meetMgrOpt: function (ds) { meetMgrChoose(ds.id); renderModal(); },
   meetFireReason: function (ds) { meetFireReason(Number(ds.i)); renderModal(); },
   meetFireConfirm: function (ds) { meetFireConfirm(ds.ok === '1'); renderModal(); },
@@ -14127,6 +14542,9 @@ if (typeof globalThis !== 'undefined') {
     meetStart: meetStart, meetNegOffer: meetNegOffer, meetNegSubmit: meetNegSubmit, meetNegAcceptCounter: meetNegAcceptCounter,
     meetNegPersuade: meetNegPersuade, meetMilitaryChoose: meetMilitaryChoose, meetRoleChoose: meetRoleChoose,
     meetRoleCounter: meetRoleCounter, meetMgrChoose: meetMgrChoose, meetFireReason: meetFireReason, meetFireConfirm: meetFireConfirm,
+    meetPosChoose: posChooseTarget, meetPosPersuade: posPersuade, meetPosOffer: posOffer, meetPosCounter: posCounterReply,
+    posMeetBlock: posMeetBlock, posChangeCalc: posChangeCalc, posBaseProb: posBaseProb, posPersuadeAdd: posPersuadeAdd,
+    posPreviewFor: posPreviewFor, posCurrentProb: posCurrentProb, POS_COOLDOWN_ROUNDS: POS_COOLDOWN_ROUNDS, POS_PERSUADE: POS_PERSUADE,
     meetGroupChoose: meetGroupChoose, meetClose: meetClose,
     evalTradeProposal: evalTradeProposal, executeTrade: executeTrade, pValue: pValue, assetValue: assetValue,
     scoutProspect: scoutProspect, signForeignCandidate: signForeignCandidate, waiveForeign: waiveForeign, releaseDomestic: releaseDomestic, signReleasedPlayer: signReleasedPlayer, canSignForeignByPos: canSignForeignByPos,
