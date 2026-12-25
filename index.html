@@ -564,6 +564,7 @@ function loadAll() {
   try { if (typeof migratePostingData === 'function') migratePostingData(S.league); } catch (e7) {}
   try { if (typeof migrateHomageValuePatch === 'function') migrateHomageValuePatch(); } catch (e8) {}
   try { if (typeof migrateFaPriceUpdate === 'function') migrateFaPriceUpdate(); } catch (e9) {}
+  try { if (typeof migrateNewsReact === 'function') migrateNewsReact(); } catch (e10) {}
   try { if (typeof capForeignScoutPools === 'function') capForeignScoutPools(); } catch (e4) {}
   /* 코치로 이미 전직한 선수(fromPlayer)가 선수단에 살아있으면 은퇴 정리 */
   try {
@@ -3577,6 +3578,179 @@ function mgrHireFanReact(type, hadInterim) {
   var tk = type === 'data' ? 'mgr_type_data' : type === 'win' ? 'mgr_type_win' : type === 'youth' ? 'mgr_type_youth' : type === 'tactics' ? 'mgr_type_tactics' : '';
   if (tk) pool = pool.concat(FAN_LINES[tk]);
   return pickComments(pool, 2);
+}
+/* ── 저장된 옛 뉴스 댓글 갱신 — 맥락 일치 댓글 개편 이전 세이브의 뉴스까지 새 풀로 다시 뽑는다 ── */
+function parseEokTxt(num, unit) {
+  var v = parseFloat(String(num || '').replace(/,/g, '')) || 0;
+  if (unit === '만') return v / 10000;
+  return v;
+}
+function newsReactFor(a) {
+  if (!a || !S.league) return null;
+  var t = a.type, tag = a.tag || '', head = a.head || '', body = a.body || '';
+  var uFull = teamFullName(S.league.userTeam), uShort = teamShort(S.league.userTeam);
+  if (t === 'game') {
+    var m = /(\d+):(\d+) (승리|패배)/.exec(head); if (!m) return null;
+    return gameFanReact(m[3] === '승리', +m[1], +m[2]);
+  }
+  if (t === 'award') {
+    if (head.indexOf('홈런 달성') >= 0) { var hm = /시즌 (\d+)홈런/.exec(head); return fanReact(hm && +hm[1] >= 40 ? 'record_hr40' : 'record_hr30'); }
+    if (head.indexOf('100타점') >= 0) return fanReact('record_rbi100');
+    if (head.indexOf('15승') >= 0) return fanReact('record_w15');
+    if (head.indexOf('30세이브') >= 0) return fanReact('record_sv30');
+    return null;
+  }
+  if (t === 'trade') {
+    if (head.indexOf('소규모 트레이드 논의') >= 0) return fanReact('trade_rumor');
+    if (head.indexOf('전격 트레이드') >= 0) return fanReact('trade_user', 3);
+    return null;
+  }
+  if (t === 'foreign') {
+    if (head.indexOf('과 결별') >= 0) return foreignFanReact('split');
+    if (head.indexOf('웨이버 공시') >= 0) return foreignFanReact('waive');
+    if (head.indexOf('아시아쿼터') >= 0 && head.indexOf('영입') >= 0) return foreignFanReact('sign', 0, true);
+    if (head.indexOf('영입') >= 0) { var om = /종합 (\d+)/.exec(body); return foreignFanReact('sign', om ? +om[1] : 0, false); }
+    return null;
+  }
+  if (t === 'fa') {
+    if (tag === '[루머]') return faFanReact('rumor');
+    if (tag === '[옵션 실행]') return faFanReact('option_exec');
+    if (tag === '[옵션 미실행]') return faFanReact('option_decline');
+    if (tag === '[보상]') return faFanReact('comp');
+    if (tag === '[오피셜·S&T]') return faFanReact(head.indexOf('입단') >= 0 ? 'snt_in' : 'snt_out');
+    if (head.indexOf('MLB 포스팅') >= 0) return postingFanReact((head + body).indexOf(uFull) >= 0, 0);
+    if (head.indexOf('FA 재수 마감') >= 0) return faFanReact('reentry_close');
+    if (head.indexOf('내년 FA 재수') >= 0) return faFanReact('reentry');
+    if (head.indexOf('비FA 다년계약') >= 0) return faFanReact('ext');
+    if (head.indexOf('재계약') >= 0) {
+      if (body.indexOf('아시아쿼터 재계약') >= 0) return foreignFanReact('resign', 0, true);
+      if (body.indexOf('외국인 재계약') >= 0) return foreignFanReact('resign', 70, false);
+      var sm = /연봉 ([0-9.,]+)(억|만)/.exec(body);
+      return faResignFanReact(sm ? parseEokTxt(sm[1], sm[2]) : 0);
+    }
+    if (head.indexOf(' 잔류…') >= 0) {
+      var tkm = /(?:총액|최대) ([0-9.,]+)(억|만)/.exec(head);
+      var totK = tkm ? parseEokTxt(tkm[1], tkm[2]) : 0;
+      return faKeepFanReact(head.indexOf('최대') >= 0 ? 0 : totK);
+    }
+    if (head.indexOf(' 이적…') >= 0) {
+      if (body.indexOf('우리 구단 FA') >= 0) return faLeaveFanReact(body.indexOf('보상금') >= 0 ? 1 : 0);
+      if (head.indexOf(uFull) >= 0) {
+        var am = /(\d+)세/.exec(body), age = am ? +am[1] : 0;
+        var ym = /(\d+)(?:\+\d+)?년/.exec(head), yrs = ym ? +ym[1] : 1;
+        var tm = /(?:총액|최대) ([0-9.,]+)(억|만)/.exec(head);
+        return faSignFanReact({ age: age, yrs: yrs }, tm ? parseEokTxt(tm[1], tm[2]) : 0);
+      }
+      return faFanReact('ai_move');
+    }
+    return null;
+  }
+  if (t === 'league') {
+    if (tag === '[시즌 개막]') return openingFanReact();
+    if (tag === '[구단]') {
+      var gm = /"([^"]*)"/.exec(head); var gl = gm ? gm[1] : head;
+      var gv = 8;
+      if (gl.indexOf('우승') >= 0 || gl.indexOf('2위') >= 0 || gl.indexOf('3위') >= 0) gv = 1;
+      else if (gl.indexOf('5강') >= 0) gv = 5;
+      return goalFanReact(gv);
+    }
+    if (tag === '[공지]' || tag === '[등록]' || tag === '[단장실]') return '';
+    if (tag === '[연승]') return fanReact('league_streak_win', 3);
+    if (tag === '[위기]') return fanReact('league_streak_lose', 3);
+    if (tag === '[월간 결산]') {
+      var rkm = /시점 (\d+)위/.exec(head), rk = rkm ? +rkm[1] : 10;
+      var gm2 = /모기업 목표는 ([^.]+)\./.exec(body), gl2 = gm2 ? gm2[1] : '';
+      var gv2 = 8;
+      if (gl2.indexOf('우승') >= 0 || gl2.indexOf('2위') >= 0 || gl2.indexOf('3위') >= 0) gv2 = 1;
+      else if (gl2.indexOf('5강') >= 0) gv2 = 5;
+      return monthFanReact(rk, gv2);
+    }
+    if (tag === '[순위 경쟁]') return fanReact(body.indexOf('가을야구 진출권을 지키고 있다') >= 0 ? 'league_rank_in' : 'league_rank_out');
+    if (tag === '[올스타]') return allStarFanReact(body.indexOf('우리 구단에서는') >= 0);
+    if (tag === '[정규시즌 종료]') return fanReact(body.indexOf(uShort) >= 0 ? 'league_finish_in' : 'league_finish_out');
+    if (tag === '[목표 달성]') return fanReact('league_goal_ok');
+    if (tag === '[목표 미달]') return fanReact('league_goal_fail');
+    if (tag === '[방출]') return fanReact('league_release');
+    if (tag === '[영입]') return fanReact('league_sign_released');
+    if (tag === '[은퇴]') return retireFanReact(head.indexOf('FA 시장에서 계약하지 못해') >= 0 ? 'fa' : 'general');
+    if (tag === '[단독]') {
+      if (head.indexOf('단장 경질') >= 0) return fanReact('gm_fired', 3);
+      if (head.indexOf('새 단장 선임') >= 0) return fanReact('gm_hired', 3);
+    }
+    return null;
+  }
+  if (t === 'mgr') {
+    if (head.indexOf('감독 경질') >= 0) return fanReact(head.indexOf('신임 감독 선임') >= 0 ? 'mgr_fire_new' : 'mgr_fire_interim', head.indexOf('신임 감독 선임') >= 0 ? 2 : 3);
+    if (head.indexOf('신임 감독 선임') >= 0) {
+      var mt = 'data';
+      if (body.indexOf('우승청부사') >= 0) mt = 'win';
+      else if (body.indexOf('육성형') >= 0) mt = 'youth';
+      else if (body.indexOf('수비·작전형') >= 0) mt = 'tactics';
+      return mgrHireFanReact(mt, body.indexOf('대행 체제는 막을') >= 0);
+    }
+    if (head.indexOf('코치 해임') >= 0) return coachFanReact('fire');
+    if (head.indexOf('코치 선임') >= 0) return coachFanReact('hire');
+    if (head.indexOf(' 선임… ') >= 0 && body.indexOf('현역에서 물러난') >= 0) return coachFanReact('former');
+    if (head.indexOf('보직 변경') >= 0) return coachFanReact('swap');
+    if (head.indexOf('현역 은퇴') >= 0 || head.indexOf('명예 은퇴') >= 0) return retireFanReact('general');
+    return null;
+  }
+  if (t === 'group') {
+    if (head.indexOf('목표') >= 0) return fanReact('group_goal');
+    if (head.indexOf('지원금') >= 0) return fanReact('group_budget', 3);
+    if (head.indexOf('리빌딩') >= 0) return fanReact('group_rebuild');
+    return null;
+  }
+  if (t === 'cbt') {
+    if (head.indexOf('상한 초과') >= 0) return cbtFanReact(false, body.indexOf('년 연속 초과') >= 0);
+    if (head.indexOf('하한 미달') >= 0) return cbtFanReact(true);
+    return null;
+  }
+  if (t === 'po') {
+    if (tag === '[우승]') return championFanReact(head.indexOf(uFull) >= 0);
+    if (/통과!$/.test(head)) {
+      if (head.indexOf(uFull) >= 0) return poSeriesFanReact(true, true);
+      if (body.indexOf(uShort) >= 0) return poSeriesFanReact(true, false);
+      return poSeriesFanReact(false, true);
+    }
+    var pm = /(\d+)-(\d+) 승리/.exec(head); if (!pm) return null;
+    return poGameFanReact(Math.abs(+pm[1] - +pm[2]), body.indexOf(uShort) >= 0);
+  }
+  if (t === 'draft') {
+    if (tag === '[공지]') return '';
+    if (head.indexOf('드래프트 완료') >= 0) return fanReact('draft_summary', 3);
+    var dm = /잠재력 ([SABC])등급/.exec(body); if (!dm) return null;
+    return draftFanReact(dm[1]);
+  }
+  if (t === 'sd2') {
+    if (head.indexOf('완료') >= 0) return fanReact('sd2_summary', 3);
+    return null;
+  }
+  if (t === 'military') {
+    if (head.indexOf('복귀') >= 0) return milFanReact(head.indexOf('상무') >= 0 ? 'sangmu' : 'active', true);
+    if (head.indexOf('입대') >= 0) return milFanReact(head.indexOf('상무 입대') >= 0 ? 'sangmu' : 'active', false);
+    return null;
+  }
+  if (t === 'hall') {
+    if (tag === '[영구결번]') return fanReact('hall_number');
+    if (tag === '[명예의 전당]') return fanReact('hall_hof');
+    if (tag === '[영구결번 후보]') return fanReact('hall_cand');
+    return null;
+  }
+  return null;
+}
+function migrateNewsReact() {
+  if (!S.league || S.league.newsReactVer >= 1) return false;
+  if (Array.isArray(S.news)) {
+    for (var i = 0; i < S.news.length; i++) {
+      var a = S.news[i]; if (!a) continue;
+      var r = null;
+      try { r = newsReactFor(a); } catch (e) { r = null; }
+      if (r !== null && typeof r !== 'undefined') a.react = r || '';
+    }
+  }
+  S.league.newsReactVer = 1;
+  return true;
 }
 function addArt(type, tag, head, body, react, important) {
   if (!S.league) return;
@@ -7732,6 +7906,7 @@ function importSave(text) {
     try { if (typeof migratePostingData === 'function') migratePostingData(S.league); } catch (e7) { }
     try { if (typeof migrateHomageValuePatch === 'function') migrateHomageValuePatch(); } catch (e8) { }
     try { if (typeof migrateFaPriceUpdate === 'function') migrateFaPriceUpdate(); } catch (e9) { }
+    try { if (typeof migrateNewsReact === 'function') migrateNewsReact(); } catch (e10) { }
     try { ensureAllCoaches(); } catch (e1) { }
     sanitizeUserTeam();
     persist();
