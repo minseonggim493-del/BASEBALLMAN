@@ -938,7 +938,11 @@ function isActive(p) { return !isServing(p); }
 function contractKindOf(p) {
   if (!p) return 'none';
   if (p.foster) return 'foster';
-  if (p.foreign) return 'foreign';
+  if (p.foreign) {
+    /* 외국인 비FA 다년계약·다년 재계약(보장 2년 이상, 또는 옵션 잔여)은 다년계약으로, 1년 계약은 외인 재계약/교체로 표시 */
+    if ((p.yrs || 0) > 1 || ((p.yrs || 0) >= 1 && (p.optYrs || 0) > 0)) return (p.yrs || 0) <= 1 ? 'multiEnd' : 'multi';
+    return 'foreign';
+  }
   /* FA 계약·비FA 다년계약을 FA 잔여 연수(faLeft)보다 먼저 판정 —
      10+3년처럼 장기 계약을 묶어 faLeft가 1년 이하가 돼도 계약 기간 중에는 'FA 예정'이 아니라 '다년계약'으로 보여야 한다. */
   if (p.faContract) return (p.yrs || 0) <= 1 ? 'faEnd' : 'faContract';
@@ -8615,6 +8619,18 @@ function meetStartNeg(pid, kind) {
     }
   } else if (kind === 'ext') {
     if ((p.yrs || 0) <= 0) return meetErr(m, '계약이 만료된 선수입니다. FA·재계약 협상으로 진행하세요.');
+    if (p.foreign && p.asia) return meetErr(m, '아시아쿼터 선수는 프로야구 규정상 1년 단년 계약만 가능합니다. 오프시즌 재계약에서 1년 계약을 협상하세요.');
+    if (p.foreign) {
+      /* 일반 외국인 비FA 다년계약 — 프로야구 외국인선수 고용규정 제8조(연봉 등): 달러(만$) 기준.
+         연봉은 외국인 재계약과 같은 시세(직전 연봉 × 성적 배수)로 부르고, 기간은 2~3년(입단 2년차부터 다년계약 가능). */
+      var prevFx = p.prevSal || p.sal || 11.2;
+      var pmFx = clamp(perfSalaryMult(p), 0.88, 1.45);
+      var rawEokx = prevFx * pmFx * (p.pers === 'money' ? 1.05 : 1.0);
+      var fUsdX = clamp(Math.round(eokToManUsd(rawEokx) / 5) * 5, 60, 250);
+      var oExtF = ovr(p), ageExtF = p.age || 0;
+      var yrsExtF = (ageExtF <= 31 && (oExtF >= 66 || p.pot === 'S' || p.pot === 'A' || (p.lvl === 1 && (isSPType(p) || p.lineupRank === 1 || p.roleHint === 'CL')))) ? 3 : 2;
+      ask = { sal: manUsdToEok(fUsdX), yrs: yrsExtF, bonus: 0 };
+    } else {
     var pmExt = clamp(perfSalaryMult(p), 1.0, 1.6);
     var oExt = ovr(p), ageExt = p.age || 0;
     var es = Math.max(expectedSalary(p) * (p.pers === 'money' ? 1.12 : 1.04) * 1.05 * pmExt, (p.prevSal || p.sal) * pmExt * 1.05);
@@ -8638,6 +8654,7 @@ function meetStartNeg(pid, kind) {
     var yrsExt = clamp((p.yrs || 1) + 2 + (ageExt <= 27 && (oExt >= 63 || (p.lvl === 1 && (isSPType(p) || p.lineupRank === 1))) ? (ageExt <= 25 ? 2 : 1) : 0), 3, 5);
     if (ageExt >= 35) yrsExt = Math.min(yrsExt, 2); else if (ageExt >= 33) yrsExt = Math.min(yrsExt, 3);
     ask = { sal: round1(wantExt), yrs: yrsExt, bonus: round1(wantExt * yrsExt * 0.2) };
+    }
   }
   m.demand.sal = ask.sal; m.demand.yrs = ask.yrs; m.demand.bonus = ask.bonus || 0;
   m.offer.sal = ask.sal; m.offer.yrs = ask.yrs; m.offer.optYrs = 0; m.offer.bonus = ask.bonus || 0; m.offer.opt = 0; m.offer.role = null;
@@ -8650,6 +8667,7 @@ function meetStartNeg(pid, kind) {
       ? '"재계약이라면 반갑습니다. ' + fmtUsdBoth(ask.sal) + '에 1년이면 좋겠습니다. (아시아쿼터 상한 $' + asiaCapUsd(p) + '만)"'
       : '"재계약이라면 반갑습니다. ' + fmtUsdBoth(ask.sal) + '에 1년으로 이야기해 보죠."';
   }
+  else if (p.foreign) hello = '"다년 계약이요? 좋습니다. 저는 연봉 ' + fmtUsdBoth(ask.sal) + '에 ' + ask.yrs + '년' + (ask.bonus ? ', 계약금 ' + fmtUsd(ask.bonus) : '') + '을 원합니다. 구단이 장기적으로 저를 믿는다는 뜻이니까요."';
   else hello = '"다년 계약이요? 좋습니다. 저는 ' + fmtMoney(ask.sal) + '에 ' + ask.yrs + '년' + (ask.bonus ? ', 계약금 ' + fmtMoney(ask.bonus) : '') + '을 원합니다. 구단이 장기적으로 저를 믿는다는 뜻이니까요."';
   meetLog('p', nm + ': ' + hello);
   if (p.pers === 'glory' && kind !== 'ext' && p.pos !== 'P' && p.team === userTid && !isInUserLineup(p)) {
@@ -8699,7 +8717,7 @@ function meetNegPersuade(id) {
     if (p.pers === 'glory') { add = 0.13; resp = '"우승이요? 그거면 이야기가 달라지죠. 우승할 팀이라면 적은 돈도 참을 수 있습니다."'; }
     else { add = 0.04; resp = '"우승은 좋죠. 조건만 무리 아니면 맞춰 보겠습니다."'; }
   } else if (id === 'opt') {
-    if (M.kind === 'foreign') {
+    if (p && p.foreign) {
       line = '"성과에 따라 연간 옵션 $5만(약 0.7억)을 얹겠습니다."';
       add = 0.06;
       M.offer.opt = round2((M.offer.opt || 0) + 0.7);
@@ -8717,7 +8735,8 @@ function meetNegPersuade(id) {
     if (M.demand.role === '주전 보장') { add = 0.13; resp = '"그 말씀을 기다렸습니다! 주전으로 뛰게 해 주신다면 연봉도 맞춰 보겠습니다."'; M.offer.role = '주전 보장'; }
     else { add = 0.04; resp = '"출전 기회 말씀은 감사합니다. 조건이 근접하면 사인하겠습니다."'; }
   } else {
-    line = '"경쟁균형세 상한이 있어 쉽지 않습니다. 구단 사정을 헤아려 주십시오."';
+    if (p && p.foreign) line = p.asia ? '"프로야구 아시아쿼터 상한($' + asiaCapUsd(p) + '만)이 있어 쉽지 않습니다. 구단 사정을 헤아려 주십시오."' : '"프로야구 일반 외국인 구단 상한($' + foreignTeamCapUsd(S.league.userTeam) + '만)이 있어 쉽지 않습니다. 구단 사정을 헤아려 주십시오."';
+    else line = '"경쟁균형세 상한이 있어 쉽지 않습니다. 구단 사정을 헤아려 주십시오."';
     if (p.pers === 'pro' || (p.loyal || 50) >= 75) { add = 0.11; resp = '"구단도 어려운 사정이 있다는 건 압니다. 조금 낮춰서 협의해 보죠."'; }
     else { add = 0.045; resp = '"구단 사정은 알겠습니다. 어느 정도 선이면 수긍하겠습니다."'; }
   }
@@ -8730,15 +8749,17 @@ function meetNegOffer(field, delta) {
   if (!M || M.type !== 'neg' || M.stage !== 'talk') return;
   var o = M.offer;
   var p = P.get(M.pid);
-  if (M.kind === 'foreign' && field !== 'yrs') {
+  /* 외국인 선수(재계약·비FA 다년계약 모두)는 계약 금액을 달러(만$) 단위로 조절한다 — 연수(yrs·optYrs)는 년 단위 */
+  var isFr = !!(p && p.foreign);
+  if (isFr && field !== 'yrs' && field !== 'optYrs') {
     var curU = eokToManUsd(o[field] || 0);
     var nextU = Math.max(field === 'sal' ? 10 : 0, Math.round(curU + delta));
     o[field] = manUsdToEok(nextU);
     return;
   }
   if (field === 'sal') o.sal = Math.max(0.3, Math.round((o.sal + delta) * 10) / 10);
-  else if (field === 'yrs') o.yrs = (M.kind === 'foreign' && p && p.asia) ? 1 : (M.kind === 'foreign' ? clamp(Math.round(o.yrs + delta), 1, 3) : Math.max(1, Math.round(o.yrs + delta)));
-  else if (field === 'optYrs') o.optYrs = (M.kind === 'resign' || (M.kind === 'foreign' && p && p.asia)) ? 0 : clamp(Math.round((o.optYrs || 0) + delta), 0, 3);
+  else if (field === 'yrs') o.yrs = (isFr && p && p.asia) ? 1 : (isFr ? clamp(Math.round(o.yrs + delta), 1, 3) : Math.max(1, Math.round(o.yrs + delta)));
+  else if (field === 'optYrs') o.optYrs = (M.kind === 'resign' || (isFr && p && p.asia)) ? 0 : (isFr ? clamp(Math.round((o.optYrs || 0) + delta), 0, 2) : clamp(Math.round((o.optYrs || 0) + delta), 0, 3));
   else if (field === 'bonus') o.bonus = Math.max(0, Math.round((o.bonus + delta) * 10) / 10);
   else if (field === 'opt') o.opt = Math.max(0, Math.round((o.opt + delta) * 10) / 10);
 }
@@ -8749,14 +8770,15 @@ function meetNegSet(field, value) {
   if (!isFinite(v)) return;
   var o = M.offer;
   var p = P.get(M.pid);
-  if (M.kind === 'foreign' && field !== 'yrs' && field !== 'optYrs') {
+  var isFr = !!(p && p.foreign);
+  if (isFr && field !== 'yrs' && field !== 'optYrs') {
     var nextU = Math.max(field === 'sal' ? 10 : 0, Math.round(v));
     o[field] = manUsdToEok(nextU);
     return;
   }
   if (field === 'sal') o.sal = Math.max(0.3, Math.round(v * 10) / 10);
-  else if (field === 'yrs') o.yrs = (M.kind === 'foreign' && p && p.asia) ? 1 : (M.kind === 'foreign' ? clamp(Math.round(v), 1, 3) : Math.max(1, Math.round(v)));
-  else if (field === 'optYrs') o.optYrs = (M.kind === 'resign' || (M.kind === 'foreign' && p && p.asia)) ? 0 : clamp(Math.round(v), 0, 3);
+  else if (field === 'yrs') o.yrs = (isFr && p && p.asia) ? 1 : (isFr ? clamp(Math.round(v), 1, 3) : Math.max(1, Math.round(v)));
+  else if (field === 'optYrs') o.optYrs = (M.kind === 'resign' || (isFr && p && p.asia)) ? 0 : (isFr ? clamp(Math.round(v), 0, 2) : clamp(Math.round(v), 0, 3));
   else if (field === 'bonus') o.bonus = Math.max(0, Math.round(v * 10) / 10);
   else if (field === 'opt') o.opt = Math.max(0, Math.round(v * 10) / 10);
 }
@@ -8775,6 +8797,12 @@ function meetNegSubmit() {
   var userTid = S.league.userTeam;
   var ut = teamById(userTid);
   var o = M.offer, d = M.demand;
+  /* 외국인 선수(재계약·비FA 다년계약 모두)는 금액을 달러($만) 기준으로 표시·판정한다 */
+  var isFr = !!(p && p.foreign);
+  var fm = function (eok) { return isFr ? fmtUsdBoth(eok) : fmtMoney(eok); };
+  var fu = function (eok) { return isFr ? fmtUsd(eok) : fmtMoney(eok); };
+  var termStr = contractTermLabel(o.yrs, o.optYrs);
+  var offerLine = function () { return '연봉 ' + fm(o.sal) + ' · ' + termStr + (o.bonus ? ' · 계약금 ' + fu(o.bonus) : '') + (o.opt ? ' · 옵션 ' + fu(o.opt) : '') + (o.role ? ' · ' + o.role : '') + '을(를) 제시합니다.'; };
   // 예산 점검
   var payNow = calcPayroll(userTid);
   var curIn = p.team === userTid && !isServing(p) ? p.sal : 0;
@@ -8784,7 +8812,7 @@ function meetNegSubmit() {
     meetLog('sys', '구단 연봉 예산(' + fmtMoney(ut.budget) + ')을 초과합니다. 제안 후 연봉 총액 ' + fmtMoney(payAfter) + ' — 연봉을 낮추거나 계약금·옵션으로 조정하세요.');
     return { feedback: 'budget' };
   }
-  if (M.kind === 'foreign' && p.asia) {
+  if (p.foreign && p.asia) {
     var aUsdNow = eokToManUsd(o.sal + (o.bonus || 0) + (o.opt || 0));
     var aCapNow = asiaCapUsd(p);
     if (aUsdNow > aCapNow) {
@@ -8792,7 +8820,7 @@ function meetNegSubmit() {
       meetLog('sys', '프로야구 아시아쿼터 상한($' + aCapNow + '만)을 초과합니다. 현재 제안 $' + aUsdNow + '만 — 연봉·계약금·옵션 합계를 $' + aCapNow + '만 이하로 낮춰주세요.');
       return { feedback: 'budget' };
     }
-  } else if (M.kind === 'foreign' && !p.asia) {
+  } else if (p.foreign && !p.asia) {
     var fCapNow = foreignTeamCapUsd(userTid);
     var fSpendNow = foreignTeamSpendUsd(userTid, p.id, o.sal + (o.bonus || 0) + (o.opt || 0));
     if (fSpendNow > fCapNow) {
@@ -8806,14 +8834,13 @@ function meetNegSubmit() {
   var extra = meetNegExtra();
   var ratio = offerVal / Math.max(0.1, demandVal) + extra;
   var effYrs = o.yrs + (o.optYrs || 0) * 0.65;
-  var termStr = contractTermLabel(o.yrs, o.optYrs);
   M.round++;
   var exactMatch = (o.sal + 1e-6 >= d.sal) && ((o.yrs + (o.optYrs || 0) * 0.65) + 1e-6 >= d.yrs) && ((o.bonus || 0) + 1e-6 >= (d.bonus || 0));
   if (ratio >= 0.999 || exactMatch) {
     // 수락
     M.resolved = 'accepted';
     M.stage = 'done';
-    meetLog('gm', '연봉 ' + fmtMoney(o.sal) + ' · ' + termStr + (o.bonus ? ' · 계약금 ' + fmtMoney(o.bonus) : '') + (o.opt ? ' · 옵션 ' + fmtMoney(o.opt) : '') + (o.role ? ' · ' + o.role : '') + '을(를) 제시합니다.');
+    meetLog('gm', offerLine());
     meetLog('p', p.name + ': "좋습니다. 이 조건이면 사인하겠습니다. 잘 부탁드립니다!"');
     /* 경쟁균형세 유연화 안내 — 상한을 넘겨도 영입은 가능하되 제재금·지명권 하락을 경고 */
     if (!p.foreign) {
@@ -8833,7 +8860,7 @@ function meetNegSubmit() {
          연봉으로 메울 때는 d.sal보다 높은 연봉이 필요하므로 캡을 걸면 영원히 수락되지 않는다. */
     var extraNeed = Math.max(0, 1.0 - extra);
     var needVal = demandVal * extraNeed;
-    var isFrNeg = (M.kind === 'foreign');
+    var isFrNeg = isFr;
     var baseFixed = (o.bonus || 0) + (o.opt || 0) * effYrs * 0.5;
     var rawSal = (needVal - baseFixed) / effYrs;
     var needSal;
@@ -8854,13 +8881,13 @@ function meetNegSubmit() {
     M.counter = { sal: needSal, yrs: o.yrs, optYrs: o.optYrs || 0, bonus: o.bonus || 0, opt: o.opt || 0 };
     M.patience = Math.max(0, M.patience - 8);
     M.feedback = 'counter';
-    meetLog('gm', '연봉 ' + fmtMoney(o.sal) + ' · ' + termStr + (o.bonus ? ' · 계약금 ' + fmtMoney(o.bonus) : '') + (o.opt ? ' · 옵션 ' + fmtMoney(o.opt) : '') + '을(를) 제시합니다.');
+    meetLog('gm', offerLine());
     meetLog('p', p.name + ': "음… 거의 맞습니다. 연봉 ' + (isFrNeg ? fmtUsdBoth(needSal) : fmtMoney(needSal)) + '까지 올려 주시면 바로 사인하겠습니다."');
     return { feedback: 'counter', needSal: needSal };
   }
   M.patience = Math.max(0, M.patience - 20);
-  meetLog('gm', '연봉 ' + fmtMoney(o.sal) + ' · ' + termStr + (o.bonus ? ' · 계약금 ' + fmtMoney(o.bonus) : '') + (o.opt ? ' · 옵션 ' + fmtMoney(o.opt) : '') + '을(를) 제시합니다.');
-  meetLog('p', p.name + ': "그 조건은 받아들일 수 없습니다. 최소 ' + fmtMoney(d.sal) + '에 ' + d.yrs + '년' + (d.bonus ? ' + 계약금 ' + fmtMoney(d.bonus) : '') + '은 되어야 합니다."');
+  meetLog('gm', offerLine());
+  meetLog('p', p.name + ': "그 조건은 받아들일 수 없습니다. 최소 ' + fm(d.sal) + '에 ' + d.yrs + '년' + (d.bonus ? ' + 계약금 ' + fu(d.bonus) : '') + '은 되어야 합니다."');
   M.feedback = 'reject';
   if (M.patience <= 0) return meetBreakdown();
   return { feedback: 'reject' };
@@ -8914,7 +8941,7 @@ function meetAcceptNeg() {
     p.morale = clamp((p.morale || 60) + 8, 0, 100);
     p.loyal = clamp((p.loyal || 50) + 5, 0, 100);
     p.yrs = Math.max(1, p.yrs);
-    var isFr = M.kind === 'foreign';
+    var isFr = !!(p && p.foreign);
     var oy = p.optYrs || 0;
     var tLbl = contractTermLabel(p.yrs, oy);
     var fText = isFr ? fmtUsdBoth(p.sal) : fmtMoney(p.sal);
@@ -8936,13 +8963,20 @@ function meetAcceptNeg() {
     p.prevSal = p.sal;
     p.morale = clamp((p.morale || 60) + 10, 0, 100);
     p.loyal = clamp((p.loyal || 50) + 8, 0, 100);
+    var isFrE = !!(p && p.foreign);
     var oyE = p.optYrs || 0;
     var tLblE = contractTermLabel(p.yrs, oyE);
     var gTotE = round1(p.sal * p.yrs + p.bonus);
     var mTotE = round1(p.sal * (p.yrs + oyE) + p.bonus + p.opt * (p.yrs + oyE));
-    M.result = { kind: 'signed', text: p.name + '과 비FA 다년계약 체결: ' + fmtMoney(p.sal) + ' · ' + tLblE + (oyE > 0 ? ' (최대 ' + fmtMoney(mTotE) + ' · 보장 ' + fmtMoney(gTotE) + ')' : ' (총액 ' + fmtMoney(gTotE) + ')') + '.' };
-    addArt('fa', '[오피셜]', p.name + ', ' + teamFullName(userTid) + '과 비FA 다년계약… ' + tLblE + (oyE > 0 ? ' 최대 ' + fmtMoney(mTotE) : ' 총액 ' + fmtMoney(gTotE)),
-      teamFullName(userTid) + '이(가) ' + p.name + '과(와) ' + tLblE + (oyE > 0 ? ' 최대 ' + fmtMoney(mTotE) + '(보장 ' + fmtMoney(gTotE) + ')' : ' 총액 ' + fmtMoney(gTotE)) + '에 다년계약을 체결했다. 연봉 ' + fmtMoney(p.sal) + (p.bonus ? ', 계약금 ' + fmtMoney(p.bonus) : '') + (p.opt ? ', 연간 옵션 ' + fmtMoney(p.opt) : '') + '.', faFanReact('ext'), true);
+    /* 외국인 선수의 비FA 다년계약은 금액을 모두 달러($만) 기준으로 표기하고 기사에도 달러로 싣는다 */
+    var fSalE = isFrE ? fmtUsdBoth(p.sal) : fmtMoney(p.sal);
+    var fBonE = isFrE ? fmtUsd(p.bonus) : fmtMoney(p.bonus);
+    var fOptE = isFrE ? fmtUsd(p.opt) : fmtMoney(p.opt);
+    var fTotE = isFrE ? fmtUsdBoth(gTotE) : fmtMoney(gTotE);
+    var fMaxE = isFrE ? fmtUsdBoth(mTotE) : fmtMoney(mTotE);
+    M.result = { kind: 'signed', text: p.name + '과 비FA 다년계약 체결: ' + fSalE + ' · ' + tLblE + (oyE > 0 ? ' (최대 ' + fMaxE + ' · 보장 ' + fTotE + ')' : ' (총액 ' + fTotE + ')') + '.' };
+    addArt('fa', '[오피셜]', p.name + ', ' + teamFullName(userTid) + '과 비FA 다년계약… ' + tLblE + (oyE > 0 ? ' 최대 ' + fMaxE : ' 총액 ' + fTotE),
+      teamFullName(userTid) + '이(가) ' + p.name + (isFrE ? '(외국인)' : '') + '과(와) ' + tLblE + (oyE > 0 ? ' 최대 ' + fMaxE + '(보장 ' + fTotE + ')' : ' 총액 ' + fTotE) + '에 다년계약을 체결했다. 연봉 ' + fSalE + (p.bonus ? ', 계약금 ' + fBonE : '') + (p.opt ? ', 연간 옵션 ' + fOptE : '') + '.', faFanReact('ext'), true);
     M.stage = 'done'; M.resolved = 'accepted';
     persist('players', 'off', 'team', 'league', 'news');
     return M.result;
@@ -10866,9 +10900,11 @@ function modalPlayer(m) {
     : (p.yrs + '년 계약' + (faSvcStr ? ' · ' + faSvcStr : '') + svcDaysStr);
   var postElig = mine && isActive(p) && postingEligible(p);
   var postOff = postElig ? postingOfferFor(p) : null;
-  body += '<div class="sec-title">계약 · 등록 정보</div><div class="fill"><div class="small">연봉 <b>' + fmtMoney(p.sal) + '</b> · ' + ctMain + (p.bonus ? ' · 계약금 ' + fmtMoney(p.bonus) : '') + (p.opt ? ' · 연간 옵션 ' + fmtMoney(p.opt) : '') + '<br>경쟁균형세 반영액 <b>' + fmtMoney(cbtAmtOf(p)) + '</b> · 이 구단 재직 <b>' + (p.tenure || 0) + '시즌</b>' + (p.faCount ? ' · FA ' + p.faCount + '회' + (faGradeOf(p) ? ' (당해 ' + faGradeOf(p) + '등급)' : '') : '') + '</div>' +
+  var frSalTxt = p.foreign ? fmtUsdBoth(p.sal) : fmtMoney(p.sal);
+  body += '<div class="sec-title">계약 · 등록 정보</div><div class="fill"><div class="small">연봉 <b>' + frSalTxt + '</b> · ' + ctMain + (p.bonus ? ' · 계약금 ' + (p.foreign ? fmtUsd(p.bonus) : fmtMoney(p.bonus)) : '') + (p.opt ? ' · 연간 옵션 ' + (p.foreign ? fmtUsd(p.opt) : fmtMoney(p.opt)) : '') + '<br>경쟁균형세 반영액 <b>' + fmtMoney(cbtAmtOf(p)) + '</b> · 이 구단 재직 <b>' + (p.tenure || 0) + '시즌</b>' + (p.faCount ? ' · FA ' + p.faCount + '회' + (faGradeOf(p) ? ' (당해 ' + faGradeOf(p) + '등급)' : '') : '') + '</div>' +
     '<div class="tiny mt4">군 복무: ' + (MIL_LABEL[p.mil] || '-') + (isServing(p) ? ' (복무 ' + p.milLeft + '시즌 남음 · 68명 정원·경쟁균형세·FA 보호명단 제외)' : p.mil === 'none' ? ' — 만 19~27세, 군입대 면담 가능' : '') + '</div>' +
     ((!p.foreign && !p.foster && (p.faLeft || 0) > 0) ? '<div class="tiny mt4">FA 서비스타임 — 1군 등록 ' + regD + '/145일' + (p.lvl === 2 ? ' (2군 등록 중: 등록일수 미적산)' : '') + ' · 145일 이상 등록 시 그 시즌 1년 인정(초과분 소멸), 145일 미만이면 다음 시즌으로 합산 이월</div>' : '') +
+    (p.asia ? '<div class="tiny mt4">프로야구 아시아쿼터 규정: 1년 단년 계약 고정(다년계약 불가 · 상한 $' + asiaCapUsd(p) + '만) — 오프시즌 재계약에서 1년 계약을 협상합니다.</div>' : '') +
     (p.foster ? '<div class="tiny mt4 text-red">육성선수 — 구단 보유 정원 68명 계산에서 제외·FA 보상선수 대상 제외. ' + (fosterRegOpen() ? '[정식선수 등록] 후 1군 콜업이 가능합니다.' : FOSTER_REG_NOTICE + '합니다. (정규시즌 ' + FOSTER_REG_ROUND + '경기 이후 개방)') + '</div>' : '') +
     (postElig ? '<div class="tiny mt4">MLB 포스팅 자격 충족 — 프로야구 ' + postingServiceYears(p) + '시즌 등록 · 예상 MLB 계약 $' + postOff.mlbUsd.toLocaleString('ko-KR') + '만 → 이적료 ' + fmtMoney(postOff.feeEok) + ' · 연봉 예산 +' + fmtMoney(postOff.credit) + (postingWindowOpen() ? '' : ' (오프시즌 신청 가능)') + '</div>' : '') + '</div>';
   body += '<div class="sec-title">이번 시즌 1군 기록</div>' + (isP ? pitSeasonHtml(p.id, false) : batSeasonHtml(p.id, false));
@@ -10891,7 +10927,7 @@ function modalPlayer(m) {
       (S.off.neg || []).forEach(function (n) { if (n.pid === p.id) nk = n.kind; });
       acts.push('<button type="button" class="btn key" data-a="negMeet" data-pid="' + p.id + '" data-kind="' + nk + '">재계약 면담</button>');
     }
-    if (!p.foster && (S.league.phase === 'regular' || S.league.phase === 'postseason' || S.league.phase === 'awards') && p.yrs >= 1) {
+    if (!p.foster && !p.asia && (S.league.phase === 'regular' || S.league.phase === 'postseason' || S.league.phase === 'awards') && p.yrs >= 1) {
       acts.push('<button type="button" class="btn" data-a="meetExt" data-pid="' + p.id + '">다년계약 면담</button>');
     }
     if (eligibleForMilitary(p)) acts.push('<button type="button" class="btn" data-a="meetMil" data-pid="' + p.id + '">군입대 면담</button>');
@@ -11560,7 +11596,8 @@ function renderMeetModal() {
     title = kindLabel + ' · ' + p.name;
     sub = PERS_LABEL[p.pers] + ' · 만족도 ' + Math.round(p.morale) + ' · ' + (p.foreign ? (p.asia ? '아시아' : '외인') : '국내') + ' ' + p.age + '세 ' + (POS_SHORT[p.pos] || '');
     var o = m.offer, d = m.demand;
-    var isFr = m.kind === 'foreign';
+    /* 외국인 선수(재계약·비FA 다년계약 모두)는 협상 금액을 달러($만) 기준으로 표시·입력한다 */
+    var isFr = !!(p && p.foreign);
     var frTag = isFr ? (p.asia ? '아시아쿼터 상한 $' + asiaCapUsd(p) + '만 · 1년 단년' : '구단 일반 외인 상한 $' + foreignTeamCapUsd(S.league.userTeam) + '만 (재계약 연차 가산)') : '';
     body += negStatsBox(p);
     body += '<div class="small mb8">요구: 연봉 <b>' + (isFr ? fmtUsdBoth(d.sal) : fmtMoney(d.sal)) + '</b> × ' + d.yrs + '년' + (d.bonus ? ' + 계약금 <b>' + (isFr ? fmtUsd(d.bonus) : fmtMoney(d.bonus)) + '</b>' : '') + (d.role ? ' + ' + d.role : '') + (m.kind === 'fa' && m.external ? ' · 이적 보상 등급 ' + (p.faGrade || 'C') + ' (' + esc(faRuleText(p.faGrade || 'C')) + ')' : '') + '</div>';
@@ -12035,7 +12072,12 @@ var ACTIONS = {
     closeModal(); render();
     toast(r.err ? r.err : r.name + ' 웨이버 공시 완료');
   },
-  meetExt: function (ds) { closeModal(); meetStart('neg', ds.pid, { kind: 'ext' }); openModal({ type: 'meet' }); },
+  meetExt: function (ds) {
+    var px = P.get(ds.pid);
+    /* 아시아쿼터는 프로야구 규정상 1년 단년 고정 — 다년계약 면담을 열지 않는다 */
+    if (px && px.foreign && px.asia) { toast('아시아쿼터 선수는 프로야구 규정상 1년 단년 계약만 가능합니다'); return; }
+    closeModal(); meetStart('neg', ds.pid, { kind: 'ext' }); openModal({ type: 'meet' });
+  },
   meetMil: function (ds) { closeModal(); meetStart('military', ds.pid); openModal({ type: 'meet' }); },
   meetRetire: function (ds) { closeModal(); meetStart('retire', ds.pid); openModal({ type: 'meet' }); },
   negMeet: function (ds) {
