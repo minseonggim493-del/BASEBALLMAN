@@ -3312,21 +3312,144 @@ function genSchedule(teamIds) {
   return rounds;
 }
 
-/* ── 뉴스(기사 스타일) ── */
+/* ── 뉴스(기사 스타일) — 기사 맥락별 베스트 댓글 풀 ──
+   원칙: 모든 댓글 풀은 기사 제목·본문의 실제 상황에만 맞는 문장으로 구성한다.
+   · 한 댓글 문장은 오직 한 풀에만 넣는다(기사↔풀 매핑을 테스트에서 유일하게 검증할 수 있게).
+   · fanReact(kind)는 모르는 키나 빈 풀에 절대 다른 풀을 대신 내지 않고 ''를 돌려준다. */
 var FAN_LINES = {
-  fa: ['와 이걸 데려온다고? 단장 일 잘한다', '연봉만 보고 갔네… 우리도 좀 써라', '이 정도면 우승 각인데?', '나이 먹었는데 몇 년 계약이야 이게', '드디어 프런트가 일했다 ㅠㅠ'],
-  trade: ['이게 진짜 되네? 미친 트레이드', '양쪽 다 윈윈인 거 같은데', '우리 유망주 왜 주냐고…', '단장이 드디어 잠 깼다', '이걸 다른 팀이 수락한다고?'],
-  mgr: ['감독한테 죄다 몰아주네', '이건 프런트가 먼저 바뀌어야 하는 거 아님?', '새 감독 믿어봅시다', '경질은 좀 너무한데…', '위약금은 누가 내냐'],
-  foreign: ['이번엔 진짜 에이스 같은데?', '어우 또 먹튀 나오는 거 아님?', '영상만 보고 뽑았냐…', '빨리 1군에 올려!', '아시아쿼터 이거 꿀인데'],
-  military: ['상무 잘 다녀오면 주전 하나 추가네', '지금 보내면 전력 공백인데…', '어린 선수는 군대는 가야지', '복귀하면 딱 좋겠다', '현역 가면 2년은 날아가는데'],
-  draft: ['올해 지명 전체적으로 무난하네', '스카우트 이번엔 일했다', '미래 자원 잘 긁어모았네', '몇 년 뒤 1군에서 보자', '2군부터 차근차근 키우자'],
-  win: ['오늘 경기 미쳤다 진짜', '이 맛에 야구 본다', '가을야구 가자!!', '불펜 좀 살려줘…', '타선이 터지니 쉽네'],
-  lose: ['또 졌네 오늘도', '불펜이 문제야 불펜이', '감독 교체하라', '단장 뭐 하고 있냐', '내년을 기약하자…'],
-  cbt: ['돈 좀 썼다고 세금까지 내라고?', '제재금 내면서까지 해야 하나', '이게 다 우승하려고 그러는 거지', '모그룹은 뭐 하고 있냐', '하한액 미달이라니 구단 접어라'],
-  award: ['MVP 값어치 한다', '골든글러브 싹쓸이 가자', '이 선수를 우리가 키웠다', '수상 소감이 더 감동이네', '내년에도 부탁한다'],
-  po: ['가을 야구는 역시 다르다', '이번 시리즈 심장 터지겠다', '누가 이겨도 이상하지 않은 매치', '한 점 싸움이다 진짜', '감독 작전이 승부 갈랐네'],
-  mgr2: ['감독 면접까지 보네 단장 진짜 일한다', '이 사람 성향이 우리 팀이랑 맞나?', '리빌딩이면 유망주부터 제대로 써라', '데이터형 감독 오면 좋은데', '우승 청부사 데려와라 지금 당장'],
-  group: ['모그룹이 드디어 지갑 열었다', '돈만 주고 성적은 봐야지', '리빌딩 유예라니 현실적이네', '팬들은 벌써 지쳤다', '그룹 회장님 찾아가야 하나']
+  /* ── 경기 결과: 승/패 × 점수차(접전 1~2 / 중간 3~4 / 대승·완패 5+) ── */
+  game_win_close: ['한 점 차 승부 심장 터지겠다', '끝까지 집중력 미쳤다', '이런 경기 이기는 게 진짜 크다', '접전에서 웃으니 더 짜릿하다', '마지막 이닝까지 손에 땀 쥐었다'],
+  game_win_mid: ['깔끔하게 이겼네', '오늘은 경기 운영이 잘 됐다', '기분 좋은 승리다', '흐름 잘 타고 있다', '이 정도면 만족스러운 경기'],
+  game_win_blowout: ['오늘 타선 미쳤다 진짜', '이 맛에 야구 본다', '대승이다 이거지', '가을야구 가자!!', '오늘은 편하게 봤다', '선수들 폼 다 좋다'],
+  game_lose_close: ['아깝다 한 점 차…', '한 끗 차이로 지다니', '다음 경기에서 갚아주자', '이런 경기 지면 더 아프지', '끝까지 붙었는데 아쉽네'],
+  game_lose_mid: ['오늘은 상대가 더 잘했다', '아쉬운 패배네', '타선이 좀 더 터졌으면', '다음 경기 잡자'],
+  game_lose_blowout: ['오늘은 완패다…', '이런 날은 빨리 잊자', '투타 다 흔들렸네', '반성하고 다음 경기 준비하자', '경기력이 영 아니다'],
+
+  /* ── 트레이드: 유저팀 전격 성사 vs AI 구단끼리 소규모 논의 루머 ── */
+  trade_user: ['와 이게 진짜 되네? 미친 트레이드', '전격 합의라니 단장이 드디어 일했다', '양쪽 다 윈윈인 거 같은데', '이걸 상대 팀이 수락한다고?', '오늘 구단 전화기 뜨거웠겠네'],
+  trade_rumor: ['확정된 것도 아닌데 벌써 설레네', '소규모 트레이드라도 팀엔 변화지', '양쪽 카드 뭐가 오가는지 궁금하네', '구단 측이 부인하면 진짜 하는 거지'],
+
+  /* ── 시즌 개인 기록 마일스톤 ── */
+  record_hr30: ['30홈런 고지 밟았다', '올해 폼 미쳤네 진짜', '거포의 자존심 제대로 보여줬다', '30홈런이면 리그 톱급이지', '40홈런도 가나?'],
+  record_hr40: ['40홈런 ㄷㄷ', '이건 MVP급 시즌이다', '리그 최고 거포 맞네', '40홈런은 진짜 흔치 않은데'],
+  record_rbi100: ['해결사 체질 제대로 보여줬다', '100타점 달성 축하!', '중심 타선이 든든하다', '득점권에서 제일 무섭다'],
+  record_w15: ['에이스의 품격이다', '15승 가는 속도 미쳤네', '사이영상 가자', '선발이 이렇게 든든하면 된다'],
+  record_sv30: ['뒷문 걱정 없이 보다', '30세이브 ㄷㄷ', '마무리 한 시즌 잘 버텼다', '9회 보는 게 안심된다'],
+
+  /* ── FA: 루머 · 영입(금액/연수/나이) · 잔류 · 이탈 · 재계약 · 다년 · S&T · 재수 · 옵션 · 보상 · 포스팅 ── */
+  fa_rumor: ['제발 집토끼 놓치지 마라…', '프런트 빨리 합의 봐라', '연봉 격차 얼마나 크길래', '설마 다른 팀 가겠어?'],
+  fa_sign_big: ['와 이걸 데려온다고? 단장 일 잘한다', '지갑 제대로 열었네 ㄷㄷ', '이 정도면 우승 각인데?', '드디어 프런트가 일했다 ㅠㅠ', '큰물 들어왔다!'],
+  fa_sign_mid: ['알짜 영입이네', '단장 보는 눈 있다', '딱 필요한 자리 잘 채웠다', '무난하게 잘 데려왔다'],
+  fa_sign_low: ['작지만 알찬 영입이다', '뎁스 보강 잘했네', '저비용 고효율 노려보자', '가성비 영입이네'],
+  fa_sign_vet: ['노장이지만 경험은 무시 못 하지', '어린 선수들 멘토 역할 기대한다', '나이값은 하겠지', '짧게 데려온 건 잘한 선택'],
+  fa_keep_big: ['집토끼 잘 잡았다 ㅠㅠ', '남아줘서 고맙다 진짜', '프랜차이즈 지켰네', '이 정도 써야 잡지'],
+  fa_keep: ['남아줘서 고맙다', '잘 잡았다, 내년에도 함께 간다', '드디어 프런트가 일했다', '집토끼 지켰다'],
+  fa_leave: ['연봉만 보고 갔네… 아쉽다', '우리도 좀 잡지 ㅠㅠ', '빈자리 어떻게 메우려나…', '타 구단에 뺏겼다…'],
+  fa_leave_comp: ['보상금 나온 게 다행이다', '현금 보상이라도 챙긴 게 위안이다', '보상은 받았지만 아쉽네', '다음엔 우리 쪽으로 오길'],
+  fa_ai_move: ['FA 시장 뜨거운데?', '저 구단 제법 썼네', 'FA로 팀 전력이 확 바뀌네', '올 겨울 스토브리그 재밌다', '이적생 잘 적응하길'],
+  fa_reentry: ['FA 시장 혹독하네…', '내년에 다시 도전하자', '한 해 더 보여주고 재수하는 거지', '그래도 유니폼은 지켰다'],
+  fa_reentry_close: ['결국 재수 끝에 남았네', '두 시즌 연속 미계약이라니 냉정하다', '2년 뒤에 다시 FA 도전이네', '그래도 팀에는 남으니 다행'],
+  fa_option_exec: ['구단이 옵션 잘 썼네', '잔류 확정, 내년에도 보자', '옵션 실행이라니 구단이 확실히 봤네'],
+  fa_option_decline: ['미실행이라니 아쉽네', '옵션이 부담이었나', 'FA로 풀리면 잡을 구단 있으려나', '나이도 있는데 어쩔 수 없지'],
+  fa_comp: ['보상선수로 우리 선수 뺏겼네…', '보상은 어쩔 수 없지', '현금 보상도 챙겼으니 나쁘지 않다', '저쪽도 만만치 않네'],
+  snt_in: ['사인앤트레이드 영리하게 잘 데려왔네', '보상선수 안 내주고 영입한 게 크다', '양쪽 다 윈윈이네', '사트 활용 기가 막히네'],
+  snt_out: ['그냥 보내는 것보단 사트가 낫지', '받아온 카드 잘 키워보자', '연봉 보조까지 얹은 건 아쉽다', '사트 매각도 나쁘지 않은 선택'],
+  fa_resign_hi: ['확실히 주전답게 잘 챙겨줬네', '올 시즌도 믿고 간다', '무난하게 재계약 잘 마쳤네'],
+  fa_resign: ['내년에도 잘 부탁한다', '착실하게 재계약 진행하네', '합리적인 금액에 잘 잡았다', '뎁스 탄탄하게 잘 묶었네'],
+  fa_ext: ['프랜차이즈로 꽉 잡았네 ㄷㄷ', '이 선수 장기계약은 무조건 찬성', '미리 잘 묶어뒀다 진짜', '단장 일 잘한다 ㅠㅠ'],
+  posting_user: ['이적료 ㅉㅉ 잘 받았다', '미국 가서도 잘하고 오자', '이 돈으로 FA 하나 더 데려오자', '구단 재정 숨통 트였다'],
+  posting_other: ['저 구단 또 선수 팔았네', '포스팅 이적료 제대로 챙겼다', '우리 구단도 키워서 보내자', '빅리그 도전 멋있다'],
+
+  /* ── 외국인·아시아쿼터: 영입(스펙/아시아) · 재계약 · 웨이버 · 결별 ── */
+  foreign_waive: ['아쉽지만 결단 빠르네', '새 외국인 누가 오려나', '교체 카드 잘 쓰길…', '결별할 때 됐지 뭐'],
+  foreign_split: ['그동안 수고했다', '새 외국인 빨리 찾자', '아쉽긴 한데 어쩔 수 없지'],
+  foreign_asia: ['아시아쿼터 이거 꿀인데', '아쿼 슬롯 잘 채웠다', '리그 적응만 빨리 하면 개꿀일 듯', '가성비 좋게 잘 데려왔네'],
+  foreign_top: ['이 정도 스펙이면 진짜 특급 외인급이네', '스카우트 이번엔 제대로 일했다', '빨리 1군 마운드·타석에서 보고 싶다', '건강하게만 풀타임 뛰어주면 리그 씹어먹지'],
+  foreign_mid: ['무난하게 제 몫은 해줄 듯', '리그 적응만 빨리 하면 괜찮을 듯', '부상 없이 풀타임만 뛰어주길', '나쁘지 않은 영입이네'],
+  foreign_low: ['적응만 잘하면 다를 수도', '영상만 보고 뽑은 건 아니겠지…', '어우 또 먹튀 나오는 거 아님?'],
+  foreign_resign_asia: ['아쿼 재계약 잘했다', '가성비 좋게 잘 잡았네', '내년에도 아시아쿼터 든든하다'],
+  foreign_resign_top: ['1년 더 믿고 간다', '재계약 잘했다, 내년에도 에이스 모드로'],
+  foreign_resign: ['재계약 무난하게 잘 했네', '내년에도 제 몫 해줄 거라 믿는다', '1년 더 기회를 줬다'],
+
+  /* ── 리그: 개막 · 목표 제시 · 연승/연패 · 월간 결산 · 순위 경쟁 · 올스타 · 종료 · 목표 달성/미달 · 방출/영입 · 은퇴 ── */
+  league_open: ['드디어 개막이다!! 올 시즌 화이팅', '올해야말로 가을야구 가자', '새 시즌 설렌다 진짜', '부상 없이 한 시즌 완주하자'],
+  league_goal_top: ['우승 도전이라니 기대되네', '모기업이 큰 그림 그리네', '전력만 받쳐주면 충분히 가능하다', '목표가 높을수록 좋지'],
+  league_goal_mid: ['5강이면 현실적인 목표지', '가을야구 가자', '목표대로만 가자', '적어도 포시는 가야지'],
+  league_goal_low: ['리빌딩 목표라니 냉정하게 봤네', '현실을 인정한 목표다', '유망주 키워서 다시 일어서자', '팬들은 힘들겠지만 어쩔 수 없지'],
+  league_streak_win: ['이 흐름 그대로 가자!', '요즘 경기 보는 맛 난다', '지금 페이스 유지하는 게 중요하다', '이대로 가면 가을야구 보인다', '기세 한번 좋다'],
+  league_streak_lose: ['이대로 가면 티켓값이 아깝다', '분위기 반전이 절실하다', '단장·감독 다 책임져야지', '그래도 끝까지 응원한다', '빨리 연패 끊어야 한다'],
+  league_month_top: ['올해는 다르네 진짜', '이대로만 가면 가을야구 간다', '단장 보는 눈이 있긴 있구나', '목표권 사수 잘하고 있다'],
+  league_month_mid: ['아직 희망 있다, 집중하자', '목표권 경쟁 치열하네', '한 경기 한 경기가 중요하다', '여기서 치고 올라가야 한다'],
+  league_month_bottom: ['이래서야 포시가 무슨', '되돌리자 지금이라도', '아직 경기 많이 남았다', '답답하다 진짜'],
+  league_rank_in: ['끝까지 순위 싸움 제대로 보자', '5위권 다툼이 진짜 뜨겁네', '한 경기도 버릴 수 없다', '이번 주가 진짜 승부처다'],
+  league_rank_out: ['아직 5위와 차이 크지 않다', '뒤집을 수 있어, 믿자', '한 경기 한 경기 최선을 다하자', '여기서 포기하면 안 된다'],
+  league_allstar: ['역시 올스타전 꿀잼 ㅋㅋ', '올스타전이 벌써 이렇게 뜨겁네', '미스터 올스타 값어치 한다', '별들의 잔치 제대로 봤다'],
+  league_allstar_user: ['우리 구단 선수 나온 것도 좋다', '우리 선수 올스타 무대에서 빛났다', '올스타전에 우리 팀 선수라니 뿌듯하다'],
+  league_finish_in: ['본격적인 가을야구 시작이다', '대진 확정되니 설레기 시작한다', '우리도 가을야구 간다!', '정규시즌 수고 많았다'],
+  league_finish_out: ['가을야구 대진 확정됐다', '올해 가을야구는 누가 우승할까', '정규시즌 수고 많았어요', '우리 팀은 내년을 준비하자'],
+  league_goal_ok: ['목표 달성했으면 됐지', '다음 시즌은 더 위로 가자', '단장 고생했다', '약속은 지켰다'],
+  league_goal_fail: ['이 성적은 선 넘었다', '겨울에 대대적인 변화 필요', '신임도 떨어질 만하다', '목표 미달이면 책임져야지'],
+  league_release: ['아쉽지만 자리 정리 필요했지', '타팀 가서 잘 풀리길', '새 유망주 자리 열렸네'],
+  league_sign_released: ['저비용 고효율 노렸네', '기회 주면 해줄 수도', '2군 뎁스 보강 굿'],
+  retire_general: ['그동안 정말 고생 많았습니다 ㅠㅠ', '유니폼 벗는다니 아쉽네요…', '제2의 야구 인생 응원합니다', '수고 많았습니다'],
+  retire_fa: ['FA 시장에서 계약 못 해 은퇴라니 씁쓸하다', '현역 은퇴라니 아쉽네…', 'FA 시장 너무 냉정하다', '본선에서 못 보고 은퇴라니'],
+
+  /* ── 포스트시즌: 경기 승리(점수차) · 시리즈 통과 · 한국시리즈 우승 ── */
+  po_game_close: ['이번 시리즈 심장 터지겠다', '한 점 싸움이다 진짜', '손에 땀나게 보는 중', '가을야구는 한 점이 승부를 가른다'],
+  po_game_mid: ['가을 야구는 역시 다르다', '분위기 좋다 이대로 가자', '이번 시리즈 흥미진진하다', '포스트시즌은 매 경기가 다르다'],
+  po_game_blow: ['가을야구에서 대승이라니', '이 경기로 분위기 가져왔다', '오늘은 완벽한 경기였다', '시리즈 흐름이 확 기울었다'],
+  po_game_user: ['우리 팀 가을야구 제대로 즐기자', '가을야구 무대 우리 팀 경기라니 설렌다', '심장 아프지만 재밌다'],
+  po_series_win_user: ['시리즈 통과 축하!!', '다음 라운드도 가자', '가을의 주인공은 우리다', '이 기세면 한국시리즈도 노려볼 만하다'],
+  po_series_lose_user: ['아쉽지만 여기까지였다', '내년엔 더 높은 곳에서 보자', '수고했다, 다음 시즌을 준비하자'],
+  po_series_other: ['시리즈 통과 축하', '다음 라운드도 기대된다', '올해 가을야구 재밌네'],
+  po_champ_user: ['한국시리즈 우승 축하!!', '우리 구단이 우승이라니 ㅠㅠ', '올해는 영원히 기억될 시즌이다', '선수단·팬들 모두 수고했다'],
+  po_champ_other: ['한국시리즈 우승 축하', '우승의 감격이 그대로 느껴진다', '올해 최고의 팀은 저 팀이네', '내년엔 우리가 그 자리에'],
+
+  /* ── 감독·코치·단장 ── */
+  mgr_fire_new: ['감독한테 죄다 몰아주네', '경질은 좀 충격이네', '새 감독한테 기대 걸어야지', '위약금은 누가 내나', '새 감독 체제에서 분위기 바뀌길'],
+  mgr_fire_interim: ['경질은 좀 너무한데…', '수석코치 대행으로 버텨야 하나', '분위기 쇄신은 필요했지', '다음 감독은 누구 데려오려나', '위약금 정산부터 챙겼네'],
+  mgr_hire_base: ['감독 면접까지 보네 단장 진짜 일한다', '이 사람 성향이 우리 팀이랑 맞나?', '새 감독 믿어봅시다', '드디어 감독 체제 정상화'],
+  mgr_hire_interim: ['수석코치 대행 체제는 이제 끝이네', '대행에서 정식 감독으로 가는 것도 나쁘지 않지'],
+  mgr_type_data: ['데이터형 감독 오면 좋은데', '데이터로 라인업 짜는 감독 기대된다'],
+  mgr_type_win: ['우승 청부사 데려와라 지금 당장', '당장 성적 내줘야 한다'],
+  mgr_type_youth: ['리빌딩이면 유망주부터 제대로 써라', '젊은 선수들에게 기회 줄 감독이네'],
+  mgr_type_tactics: ['작전형 감독이면 1점 싸움 강해지겠네', '수비·작전 탄탄하게 만들겠네'],
+  coach_fire: ['분위기 쇄신 필요하긴 했지', '후임 코치 누구 데려오려나', '변화가 필요한 시점이었음'],
+  coach_swap: ['보직 정리 깔끔하네', '제 자리에서 잘해주길'],
+  coach_former: ['팀 사정 잘 아는 선배라 든든하다', '코치로서도 잘할 듯!'],
+  coach_hire: ['코치진 보강 잘했네', '선수들 잘 지도해 주길', '경험 많은 코치 데려와서 다행이다'],
+  gm_fired: ['결국 칼을 뽑았네', '성적 안 나오면 책임지는 게 맞지', '다른 팀 가서 복수해라', '구단도 똑같이 책임져야지'],
+  gm_hired: ['경험 있는 단장 데려왔네', '이번엔 제대로 해보자', '새 구단에서 명예 회복 각이다', '어떤 로스터를 만들지 기대된다'],
+
+  /* ── 모기업(구단) 소식 ── */
+  group_goal: ['모그룹과 목표를 다시 맞췄네', '이 목표는 지켜야 한다', '회장님과 합의 봤으니 성적으로 증명하자'],
+  group_budget: ['드디어 지갑 열었네', '이 돈으로 FA 하나 더 데려와라', '지원금 받았으니 성적으로 증명하자', '예산 늘었으니 보강 기대된다'],
+  group_rebuild: ['리빌딩 유예라니 현실적이네', '유망주 키워서 다시 일어나자', '당분간 성적 압박은 접는 거네', '팬들은 좀 기다려야겠다'],
+
+  /* ── 경쟁균형세 ── */
+  cbt_over: ['돈 좀 썼다고 세금까지 내라고?', '이게 다 우승하려고 투자한 거지', '제재금 내더라도 전력 보강이 먼저다'],
+  cbt_over_streak: ['2년 연속 초과라니 지명권까지 날아갔네', '제재금에 지명권 하락까지 뼈아프다', '이렇게까지 써야 하나 싶기도'],
+  cbt_under: ['하한액 미달이라니 구단 투자 좀 해라', '돈을 너무 안 쓰긴 했네…', '이 정도면 선수들 좀 잡아주지'],
+
+  /* ── 드래프트·2차 드래프트 ── */
+  draft_S: ['잠재력 S라니 기대된다', '이 정도면 차세대 간판감이다', '스카우트 이번엔 일했다', '프랜차이즈 스타 감이다'],
+  draft_A: ['잠재력 A등급이면 대박이지', '이름값 제대로 하는 유망주네', '주전감 한 명 건졌네', '스카우트 이번엔 제대로 봤네'],
+  draft_B: ['잠재력 B등급이면 잘 키우면 터지겠는데', '2군부터 차근차근 키우자', '원석 잘 깎아 보자', '생각보다 괜찮은 픽인데?'],
+  draft_C: ['하위 라운드 긁어보는 거지 뭐', '하위 라운드에서도 하나 건진 느낌', '의외로 이런 선수가 1군 올라오더라', '정성껏 키워보자'],
+  draft_summary: ['올해 지명 전체적으로 무난하네', '미래 자원 잘 긁어모았네', '몇 년 뒤 1군에서 보자', '신인들 잘 성장해주길'],
+  sd2_pick: ['2차 드래프트도 쏠쏠하네', '기회 받으면 터질 수도'],
+  sd2_summary: ['숨은 보석 건졌으면 좋겠네', '생각보다 많이 움직였네', '기회 받은 선수들 잘 풀리길', '2차 드래프트도 변수는 크다'],
+
+  /* ── 군입대·제대 ── */
+  mil_sangmu_in: ['상무 잘 다녀오면 주전 하나 추가네', '어린 선수는 군대는 가야지', '상무에서 실전 감각 챙겨서 오자', '건강히 잘 다녀와'],
+  mil_active_in: ['현역 가면 2년은 날아가는데', '지금 보내면 전력 공백인데…', '어차피 갈 거 빨리 다녀오는 게 낫지', '몸 조심히 잘 다녀와라'],
+  mil_sangmu_ret: ['상무에서 제대로 커서 왔네', '전역 기다렸다 진짜', '올해 바로 전력 보탬 되겠네'],
+  mil_active_ret: ['드디어 전역했네', '몸부터 천천히 끌어올리자', '전역생 합류로 뎁스가 두꺼워졌다'],
+
+  /* ── 명예의 전당·영구결번 ── */
+  hall_number: ['그 번호는 영원히 저 선수 거지', '추억 하나 보물창고로 박제됐다', '다음에 같은 번호는 못 보겠네', '레전드의 예우다'],
+  hall_hof: ['야구의 역사에 이름을 남겼다', '이 선수 은퇴한다니 세월 빠르다', '명예의 전당 헌액 당연한 레전드', '직관으로 봤던 게 자랑거리 된다'],
+  hall_cand: ['당연히 영구결번 가야지', '결정해라 단장님', '저 번호는 영원히 간직해야지']
 };
 function pickComments(arr, cnt) {
   var pool = (arr || []).slice();
@@ -3338,61 +3461,122 @@ function pickComments(arr, cnt) {
   }
   return out;
 }
-function fanReact(kind) {
-  var arr = FAN_LINES[kind] || FAN_LINES.win;
-  return pickComments(arr, 2);
+function fanReact(kind, cnt) {
+  var arr = FAN_LINES[kind];
+  if (!arr || !arr.length) return '';
+  return pickComments(arr, cnt || 2);
 }
-function foreignFanReact(sub, ovrVal, isAsia) {
-  if (sub === 'waive') return pickComments(['아쉽지만 결단 빠르네', '새 외국인 누가 오려나', '교체 카드 잘 쓰길…', '결별할 때 됐지 뭐'], 2);
-  if (sub === 'split') return pickComments(['그동안 수고했다', '새 외국인 빨리 찾자', '아쉽긴 한데 어쩔 수 없지'], 2);
-  if (isAsia) return pickComments(['아시아쿼터 이거 꿀인데', '아쿼 슬롯 잘 채웠다', '리그 적응만 빨리 하면 개꿀일 듯', '가성비 좋게 잘 데려왔네'], 2);
-  if ((ovrVal || 0) >= 76) return pickComments(['이 정도 스펙이면 진짜 특급 에이스급이네', '스카우트 이번엔 제대로 일했다', '빨리 1군 마운드·타석에서 보고 싶다', '건강하게만 풀타임 뛰어주면 리그 씹어먹지'], 3);
-  if ((ovrVal || 0) >= 66) return pickComments(['무난하게 제 몫은 해줄 듯', '리그 적응만 빨리 하면 괜찮을 듯', '부상 없이 풀타임만 뛰어주길', '나쁘지 않은 영입이네'], 2);
-  return pickComments(['적응만 잘하면 다를 수도', '영상만 보고 뽑은 건 아니겠지…', '어우 또 먹튀 나오는 거 아님?'], 2);
+/* 경기 결과 — 점수차 1~2점 접전 / 3~4점 / 5점차 이상 대승·완패 */
+function gameFanReact(win, my, op) {
+  var m = Math.abs((my || 0) - (op || 0));
+  var tier = m <= 2 ? 'close' : m <= 4 ? 'mid' : 'blowout';
+  return pickComments(FAN_LINES[(win ? 'game_win_' : 'game_lose_') + tier], 2);
+}
+function goalFanReact(goal) {
+  var k = goal <= 3 ? 'league_goal_top' : goal <= 5 ? 'league_goal_mid' : 'league_goal_low';
+  return pickComments(FAN_LINES[k], 2);
+}
+function allStarFanReact(hasUser) {
+  var pool = FAN_LINES.league_allstar.slice();
+  if (hasUser) pool = pool.concat(FAN_LINES.league_allstar_user);
+  return pickComments(pool, 2);
+}
+function monthFanReact(rk, goal) {
+  var k = rk <= goal ? 'league_month_top' : rk <= goal + 2 ? 'league_month_mid' : 'league_month_bottom';
+  return pickComments(FAN_LINES[k], 2);
+}
+function poGameFanReact(margin, userIn) {
+  var tier = margin <= 2 ? 'close' : margin <= 4 ? 'mid' : 'blow';
+  var pool = FAN_LINES['po_game_' + tier].slice();
+  if (userIn) pool = pool.concat(FAN_LINES.po_game_user);
+  return pickComments(pool, 2);
+}
+function poSeriesFanReact(userIn, userWon) {
+  var k = !userIn ? 'po_series_other' : userWon ? 'po_series_win_user' : 'po_series_lose_user';
+  return pickComments(FAN_LINES[k], 2);
+}
+function championFanReact(isUser) {
+  return pickComments(FAN_LINES[isUser ? 'po_champ_user' : 'po_champ_other'], 3);
+}
+function faResignFanReact(sal) {
+  return pickComments(FAN_LINES[(sal || 0) >= 5 ? 'fa_resign_hi' : 'fa_resign'], 2);
+}
+function faSignFanReact(p, total) {
+  var age = (p && p.age) || 0, yrs = (p && p.yrs) || 1;
+  if (age >= 36) return pickComments(FAN_LINES.fa_sign_vet, 2);
+  if ((total || 0) >= 80 || ((total || 0) >= 40 && yrs >= 4)) return pickComments(FAN_LINES.fa_sign_big, 3);
+  if ((total || 0) >= 25) return pickComments(FAN_LINES.fa_sign_mid, 2);
+  return pickComments(FAN_LINES.fa_sign_low, 2);
+}
+function faKeepFanReact(total) {
+  return pickComments(FAN_LINES[(total || 0) >= 80 ? 'fa_keep_big' : 'fa_keep'], 2);
+}
+function faLeaveFanReact(cash) {
+  return pickComments(FAN_LINES[cash > 0 ? 'fa_leave_comp' : 'fa_leave'], 2);
 }
 function faFanReact(sub, sal) {
-  if (sub === 'resign') {
-    if ((sal || 0) >= 5) return pickComments(['확실히 주전답게 잘 챙겨줬네', '올 시즌도 믿고 간다', '무난하게 재계약 잘 마쳤네'], 2);
-    return pickComments(['내년에도 잘 부탁한다', '착실하게 재계약 진행하네', '합리적인 금액에 잘 잡았다', '뎁스 탄탄하게 잘 묶었네'], 2);
-  }
-  if (sub === 'ext') return pickComments(['프랜차이즈로 꽉 잡았네 ㄷㄷ', '이 선수 장기계약은 무조건 찬성', '미리 잘 묶어뒀다 진짜', '단장 일 잘한다 ㅠㅠ'], 3);
-  if (sub === 'keep') return pickComments(['집토끼 잘 잡았다 ㅠㅠ', '남아줘서 고맙다 진짜', '드디어 프런트가 일했다 ㅠㅠ', '프랜차이즈 지켰네'], 2);
-  if (sub === 'leave') return pickComments(['연봉만 보고 갔네… 아쉽다', '우리도 좀 잡지 ㅠㅠ', '보상선수라도 잘 데려오자', '빈자리 어떻게 메우려나…'], 2);
-  if (sub === 'snt_in') return pickComments(['사트로 영리하게 잘 데려왔네', '보상선수 안 내주고 영입한 게 크다', '양쪽 다 윈윈 딜이네'], 2);
-  if (sub === 'snt_out') return pickComments(['그냥 보내는 것보단 사트가 낫지', '받아온 카드 잘 키워보자'], 2);
-  if (sub === 'rumor') return pickComments(['제발 집토끼 놓치지 마라…', '프런트 빨리 합의 봐라', '연봉 격차 얼마나 크길래'], 2);
-  return pickComments(['와 이걸 데려온다고? 단장 일 잘한다', '이 정도면 우승 각인데?', '지갑 제대로 열었네 ㄷㄷ', '드디어 프런트가 일했다 ㅠㅠ'], 3);
+  if (sub === 'rumor') return pickComments(FAN_LINES.fa_rumor, 2);
+  if (sub === 'resign') return faResignFanReact(sal);
+  if (sub === 'ext') return pickComments(FAN_LINES.fa_ext, 3);
+  if (sub === 'snt_in') return pickComments(FAN_LINES.snt_in, 2);
+  if (sub === 'snt_out') return pickComments(FAN_LINES.snt_out, 2);
+  if (sub === 'comp') return pickComments(FAN_LINES.fa_comp, 3);
+  if (sub === 'option_exec') return pickComments(FAN_LINES.fa_option_exec, 2);
+  if (sub === 'option_decline') return pickComments(FAN_LINES.fa_option_decline, 2);
+  if (sub === 'reentry') return pickComments(FAN_LINES.fa_reentry, 2);
+  if (sub === 'reentry_close') return pickComments(FAN_LINES.fa_reentry_close, 2);
+  if (sub === 'ai_move') return pickComments(FAN_LINES.fa_ai_move, 2);
+  return '';
 }
-function retireFanReact() {
-  return pickComments(['그동안 정말 고생 많았습니다 ㅠㅠ', '유니폼 벗는다니 아쉽네요…', '제2의 야구 인생 응원합니다', '수고 많았습니다'], 2);
+function foreignFanReact(sub, ovrVal, isAsia, pos) {
+  if (sub === 'waive') return pickComments(FAN_LINES.foreign_waive, 2);
+  if (sub === 'split') return pickComments(FAN_LINES.foreign_split, 2);
+  if (sub === 'resign') {
+    if (isAsia) return pickComments(FAN_LINES.foreign_resign_asia, 2);
+    if ((ovrVal || 0) >= 76) return pickComments(FAN_LINES.foreign_resign_top, 2);
+    return pickComments(FAN_LINES.foreign_resign, 2);
+  }
+  if (isAsia) return pickComments(FAN_LINES.foreign_asia, 2);
+  if ((ovrVal || 0) >= 76) return pickComments(FAN_LINES.foreign_top, 3);
+  if ((ovrVal || 0) >= 66) return pickComments(FAN_LINES.foreign_mid, 2);
+  return pickComments(FAN_LINES.foreign_low, 2);
+}
+function retireFanReact(kind) {
+  return pickComments(FAN_LINES[kind === 'fa' ? 'retire_fa' : 'retire_general'], 2);
 }
 function coachFanReact(sub) {
-  if (sub === 'fire') return pickComments(['분위기 쇄신 필요하긴 했지', '후임 코치 누구 데려오려나', '변화가 필요한 시점이었음'], 2);
-  if (sub === 'swap') return pickComments(['보직 정리 깔끔하네', '제 자리에서 잘해주길'], 2);
-  if (sub === 'former') return pickComments(['팀 사정 잘 아는 선배라 든든하다', '코치로서도 잘할 듯!'], 2);
-  return pickComments(['코치진 보강 잘했네', '선수들 잘 지도해 주길', '경험 많은 코치 데려와서 다행이다'], 2);
+  var k = sub === 'fire' ? 'coach_fire' : sub === 'swap' ? 'coach_swap' : sub === 'former' ? 'coach_former' : 'coach_hire';
+  return pickComments(FAN_LINES[k], 2);
 }
 function openingFanReact() {
-  return pickComments(['드디어 개막이다!! 올 시즌 화이팅', '올해야말로 가을야구 가자', '새 시즌 설렌다 진짜', '부상 없이 한 시즌 완주하자'], 3);
+  return pickComments(FAN_LINES.league_open, 3);
 }
-function cbtFanReact(isUnder) {
-  if (isUnder) return pickComments(['하한액 미달이라니 구단 투자 좀 해라', '돈을 너무 안 쓰긴 했네…', '이 정도면 선수들 좀 잡아주지'], 2);
-  return pickComments(['돈 좀 썼다고 세금까지 내라고?', '이게 다 우승하려고 투자한 거지', '제재금 내더라도 전력 보강이 먼저다'], 2);
+function cbtFanReact(isUnder, consecutive) {
+  if (isUnder) return pickComments(FAN_LINES.cbt_under, 2);
+  var pool = FAN_LINES.cbt_over.slice();
+  if (consecutive) pool = pool.concat(FAN_LINES.cbt_over_streak);
+  return pickComments(pool, 2);
 }
 function draftFanReact(pot) {
-  if (pot === 'S') return pick(['잠재력 S라니 기대된다', '이 선수 고교 때부터 유명했지', '스카우트 이번엔 일했다', '프랜차이즈 스타 감이다']);
-  if (pot === 'A') return pick(['잠재력 A등급이면 대박이지', '이 선수 고교 때부터 유명했지', '스카우트 이번엔 일했다', '주전감 한 명 건졌네']);
-  if (pot === 'B') return pick(['잠재력 B등급이면 잘 키우면 터지겠는데', '2군부터 차근차근 키우자', '원석 잘 깎아 보자', '생각보다 괜찮은 픽인데?']);
-  return pick(['하위 라운드 긁어보는 거지 뭐', '2군부터 차근차근 키우자', '의외로 이런 선수가 1군 올라오더라', '지명권 아껴서 뭐 하려고']);
+  var k = pot === 'S' ? 'draft_S' : pot === 'A' ? 'draft_A' : pot === 'B' ? 'draft_B' : 'draft_C';
+  return pickComments(FAN_LINES[k], 2);
+}
+function sd2PickFanReact(name, compTxt) {
+  var pool = FAN_LINES.sd2_pick.slice();
+  pool.push(name + ' 데려왔네');
+  pool.push('양도금 ' + compTxt + '이면 합리적');
+  return pickComments(pool, 2);
 }
 function milFanReact(type, isReturn) {
-  if (isReturn) {
-    return type === 'sangmu'
-      ? pick(['상무에서 제대로 커서 왔네', '전역 기다렸다 진짜', '올해 바로 전력 보탬 되겠네'])
-      : pick(['드디어 전역했네', '전역 기다렸다 진짜', '몸부터 천천히 끌어올리자']);
-  }
-  if (type === 'sangmu') return pick(['상무 잘 다녀오면 주전 하나 추가네', '어린 선수는 군대는 가야지', '상무에서 실전 감각 챙겨서 오자', '건강히 잘 다녀와']);
-  return pick(['현역 가면 2년은 날아가는데', '지금 보내면 전력 공백인데…', '어차피 갈 거 빨리 다녀오는 게 낫지', '몸 조심히 잘 다녀와라']);
+  var k = isReturn ? (type === 'sangmu' ? 'mil_sangmu_ret' : 'mil_active_ret') : (type === 'sangmu' ? 'mil_sangmu_in' : 'mil_active_in');
+  return pickComments(FAN_LINES[k], 2);
+}
+function mgrHireFanReact(type, hadInterim) {
+  var pool = FAN_LINES.mgr_hire_base.slice();
+  if (hadInterim) pool = pool.concat(FAN_LINES.mgr_hire_interim);
+  var tk = type === 'data' ? 'mgr_type_data' : type === 'win' ? 'mgr_type_win' : type === 'youth' ? 'mgr_type_youth' : type === 'tactics' ? 'mgr_type_tactics' : '';
+  if (tk) pool = pool.concat(FAN_LINES[tk]);
+  return pickComments(pool, 2);
 }
 function addArt(type, tag, head, body, react, important) {
   if (!S.league) return;
@@ -3420,7 +3604,7 @@ function newsUserGame(res) {
     if (lp) parts.push('패전 ' + lp.name);
   }
   var tag = win ? '[승리]' : '[패배]';
-  var art = addArt('game', tag, head, parts.join(' · '), fanReact(win ? 'win' : 'lose'));
+  var art = addArt('game', tag, head, parts.join(' · '), gameFanReact(win, my, op));
   if (S.league.round > 0 && (S.league.round % 6 === 0)) { /* 주간 요약 뉴스는 생략 */ }
 }
 function genRumorNews() {
@@ -3435,7 +3619,7 @@ function genRumorNews() {
   var p = pick(tp);
   if (k === 'trade') {
     addArt('trade', '[속보]', teamShort(b.id) + '↔' + teamShort(a.id) + ' 소규모 트레이드 논의… ' + p.name + ' 언급',
-      teamFullName(a.id) + '의 ' + p.name + '(' + (POS_SHORT[p.pos] || p.pos) + ', ' + p.age + '세)를 두고 ' + teamFullName(b.id) + '이 관심을 보이고 있다는 소식이다. 구단 측은 "확정된 바 없다"고 밝혔다.', fanReact('trade'));
+      teamFullName(a.id) + '의 ' + p.name + '(' + (POS_SHORT[p.pos] || p.pos) + ', ' + p.age + '세)를 두고 ' + teamFullName(b.id) + '이 관심을 보이고 있다는 소식이다. 구단 측은 "확정된 바 없다"고 밝혔다.', fanReact('trade_rumor'));
   } else {
     addArt('fa', '[루머]', teamFullName(a.id) + ' ' + p.name + ', 시즌 후 FA 시장 나온다',
       '구단 내부에서 ' + p.name + '과의 재계약 협상이 난항을 겪고 있다는 이야기가 흘러나오고 있다. 관계자들은 "연봉 격차가 크다"고 전했다.', faFanReact('rumor'));
@@ -3710,15 +3894,15 @@ function checkUserMilestones(res) {
     var p = S.players[i];
     if (p.team !== userTid || p.pos === 'P') continue;
     var s = st[p.id]; if (!s) continue;
-    if (s.hr === 30 || s.hr === 40) addArt('award', '[기록]', p.name + ', 시즌 ' + s.hr + '홈런 달성!', userTeamName() + ' 중심 타선의 ' + p.name + '이(가) 시즌 ' + s.hr + '홈런 고지를 밟았다.', fanReact('award'));
-    if (s.rbi === 100) addArt('award', '[기록]', p.name + ', 100타점 달성', p.name + '이(가) 시즌 100타점을 기록했다. 팀 공격을 이끄는 해결사다.', fanReact('award'));
+    if (s.hr === 30 || s.hr === 40) addArt('award', '[기록]', p.name + ', 시즌 ' + s.hr + '홈런 달성!', userTeamName() + ' 중심 타선의 ' + p.name + '이(가) 시즌 ' + s.hr + '홈런 고지를 밟았다.', fanReact(s.hr >= 40 ? 'record_hr40' : 'record_hr30'));
+    if (s.rbi === 100) addArt('award', '[기록]', p.name + ', 100타점 달성', p.name + '이(가) 시즌 100타점을 기록했다. 팀 공격을 이끄는 해결사다.', fanReact('record_rbi100'));
   }
   for (var pid in pt) {
     var p2 = P.get(pid);
     if (!p2 || p2.team !== userTid) continue;
     var q = pt[pid];
-    if (q.w === 15) addArt('award', '[기록]', p2.name + ', 시즌 15승 달성!', p2.name + '이(가) 시즌 15승째를 수확했다. 에이스의 품격이다.', fanReact('award'));
-    if (q.sv === 30) addArt('award', '[기록]', p2.name + ', 30세이브 달성', p2.name + '이(가) 시즌 30세이브를 기록하며 뒷문을 단단히 잠갔다.', fanReact('award'));
+    if (q.w === 15) addArt('award', '[기록]', p2.name + ', 시즌 15승 달성!', p2.name + '이(가) 시즌 15승째를 수확했다. 에이스의 품격이다.', fanReact('record_w15'));
+    if (q.sv === 30) addArt('award', '[기록]', p2.name + ', 30세이브 달성', p2.name + '이(가) 시즌 30세이브를 기록하며 뒷문을 단단히 잠갔다.', fanReact('record_sv30'));
   }
 }
 function simFuturesRound() {
@@ -3869,7 +4053,7 @@ function runAllStarEvent() {
   };
   addArt('league', '[올스타]', lg.year + ' 프로야구 올스타전, ' + winSide + ' ' + Math.max(dr, nr) + '-' + Math.min(dr, nr) + ' 승리… 미스터 올스타 ' + lg.allStar.mvpName,
     '전반기 열기를 잇는 ' + lg.year + ' 프로야구 올스타전에서 ' + winSide + '가(이) 드림 ' + dr + ' : ' + nr + ' 나눔으로 승리했다. 미스터 올스타(MVP)는 ' + lg.allStar.mvpTeam + ' ' + lg.allStar.mvpName + '이(가) 차지했다.' + (userStars.length ? ' 우리 구단에서는 ' + userStars.join('·') + ' 선수가 출전했다.' : ''),
-    '팬 반응: "역시 올스타전 꿀잼 ㅋㅋ" / "우리 팀 선수 사기 충전 완료!"', true);
+    allStarFanReact(userStars.length > 0), true);
 }
 var GM_RP_EVENTS = [
   {
@@ -3975,12 +4159,12 @@ function userNarrativeNews(r) {
   if (st === 4 || st === 6) {
     addArt('league', '[연승]', tn + ', ' + st + '연승 질주… "가을야구 보인다"',
       tn + '이(가) 최근 ' + st + '경기를 모두 이기며 상승세를 탔다. 최근 10경기 ' + teamFormTxt(rec.form) + '. 현재 ' + rankOf(tid) + '위.' + (t.goal ? ' 시즌 목표(' + goalLabel(t.goal) + ')를 향해 순항 중이다.' : ''),
-      pickComments(['이 흐름 그대로 가자!', '선발진이 뒤를 받쳐주니 이기는 맛이 난다', '단장님 보강 효과 제대로 보고 있네', '지금이 진짜 승부처다'], 3), true);
+      fanReact('league_streak_win', 3), true);
     t.fanMood = clamp((t.fanMood || 60) + 2, 5, 98);
   } else if (st === -4 || st === -6) {
     addArt('league', '[위기]', tn + ', ' + (-st) + '연패 수렁… 팬들 "단장이 답을 내놔야"',
       tn + '이(가) ' + (-st) + '연패에 빠지며 순위가 ' + rankOf(tid) + '위까지 내려앉았다. 최근 10경기 ' + teamFormTxt(rec.form) + '. 팬 커뮤니티에서는 전력 보강과 운영 방향을 두고 비판이 쏟아지고 있다.',
-      pickComments(['이대로 가면 티켓값이 아깝다', '불펜부터 손봐야 한다', '단장·감독 다 책임져야지', '그래도 끝까지 응원한다'], 3), true);
+      fanReact('league_streak_lose', 3), true);
     t.fanMood = clamp((t.fanMood || 60) - 2, 5, 98);
     t.groupTrust = clamp((t.groupTrust || 58) - 1, 5, 99);
   }
@@ -3989,13 +4173,13 @@ function userNarrativeNews(r) {
     var mood = rk <= goal ? '목표권 사수' : rk <= goal + 2 ? '목표권 사수 경쟁' : '순위 반등 절실';
     addArt('league', '[월간 결산]', tn + ', ' + r + '경기 시점 ' + rk + '위… ' + mood,
       tn + '의 현재 성적은 ' + rec.w + '승 ' + rec.l + '패(승률 ' + fmtPct(rec.w, rec.l) + '), ' + rk + '위다. 구단 신임도 ' + Math.round(t.groupTrust || 58) + ' · 팬 여론 ' + Math.round(t.fanMood || 60) + '. 모기업 목표는 ' + goalLabel(goal) + '.',
-      pickComments(rk <= goal ? ['올해는 다르네 진짜', '이대로만 가면 가을야구 간다', '단장 보는 눈이 있긴 있구나'] : ['이래서야 포시가 무슨', '되돌리자 지금이라도', '아직 경기 많이 남았다', '답답하다 진짜'], 2));
+      monthFanReact(rk, goal));
   }
   if (r === 120) {
     var st5 = standingsList().slice(0, 5).map(function (x) { return x.rank + '위 ' + teamShort(x.tid) + ' ' + x.w + '승'; }).join(' · ');
     addArt('league', '[순위 경쟁]', '가을야구 티켓 5장… ' + st5,
       '정규시즌 종료를 24경기 앞두고 상위 5개 구단이 ' + st5 + '로 좁혀졌다. ' + tn + '은 현재 ' + rankOf(tid) + '위로 ' + (rankOf(tid) <= 5 ? '가을야구 진출권을 지키고 있다.' : '가을야구 마지막 티켓을 노리고 있다.'),
-      pickComments(['끝까지 순위 싸움 제대로 보자', '5위권 다툼이 진짜 뜨겁네', '한 경기도 버릴 수 없다'], 2), true);
+      fanReact(rankOf(tid) <= 5 ? 'league_rank_in' : 'league_rank_out'), true);
   }
 }
 
@@ -4173,10 +4357,10 @@ function recordPlayoff(res) {
   if (winTeam === s.hi) s.hw++; else s.lw++;
   var sc = res.win === 'h' ? res.hs + '-' + res.as : res.as + '-' + res.hs;
   addArt('po', '[' + s.name + ']', teamFullName(winTeam) + ', ' + s.name + ' ' + s.games.length + '차전 ' + sc + ' 승리',
-    teamShort(res.away) + ' ' + res.as + ' : ' + res.hs + ' ' + teamShort(res.home) + ' · 시리즈 전적 ' + seriesScoreTxt(s), fanReact('po'), true);
+    teamShort(res.away) + ' ' + res.as + ' : ' + res.hs + ' ' + teamShort(res.home) + ' · 시리즈 전적 ' + seriesScoreTxt(s), poGameFanReact(Math.abs(res.hs - res.as), res.home === S.league.userTeam || res.away === S.league.userTeam), true);
   if (s.hw >= s.need || s.lw >= s.need) {
     s.done = true; s.winner = s.hw >= s.need ? s.hi : s.lo;
-    addArt('po', '[' + s.name + ' 종료]', teamFullName(s.winner) + ', ' + s.name + ' 통과!', '시리즈 전적 ' + seriesScoreTxt(s) + '. ' + teamFullName(s.winner) + '이(가) 다음 라운드로 진출한다.', fanReact('po'), true);
+    addArt('po', '[' + s.name + ' 종료]', teamFullName(s.winner) + ', ' + s.name + ' 통과!', '시리즈 전적 ' + seriesScoreTxt(s) + '. ' + teamFullName(s.winner) + '이(가) 다음 라운드로 진출한다.', poSeriesFanReact(s.hi === S.league.userTeam || s.lo === S.league.userTeam, s.winner === S.league.userTeam), true);
     advancePO();
   }
 }
@@ -4238,7 +4422,7 @@ function finishRegularSeason() {
   S.league.phase = 'postseason';
   var top = st[0];
   addArt('league', '[정규시즌 종료]', teamFullName(top.tid) + ', 정규시즌 1위… 가을야구 대진 확정',
-    '1위 ' + teamShort(S.league.po.seeds[0]) + ' · 2위 ' + teamShort(S.league.po.seeds[1]) + ' · 3위 ' + teamShort(S.league.po.seeds[2]) + ' · 4위 ' + teamShort(S.league.po.seeds[3]) + ' · 5위 ' + teamShort(S.league.po.seeds[4]) + '. 와일드카드부터 한국시리즈까지 격돌한다.', fanReact('po'), true);
+    '1위 ' + teamShort(S.league.po.seeds[0]) + ' · 2위 ' + teamShort(S.league.po.seeds[1]) + ' · 3위 ' + teamShort(S.league.po.seeds[2]) + ' · 4위 ' + teamShort(S.league.po.seeds[3]) + ' · 5위 ' + teamShort(S.league.po.seeds[4]) + '. 와일드카드부터 한국시리즈까지 격돌한다.', fanReact(S.league.po.seeds.indexOf(S.league.userTeam) >= 0 ? 'league_finish_in' : 'league_finish_out'), true);
   persist('league', 'players', 'season', 'news');
 }
 
@@ -4437,7 +4621,7 @@ function startNewGame(teamId, mode, bgId) {
   addArt('league', '[시즌 개막]', '2026 프로야구 리그 개막… ' + teamFullName(teamId) + ', 새 단장 체제 출범',
     '10개 구단이 144경기 대장정에 돌입한다. ' + teamFullName(teamId) + '은(는) 구단 운영 전반을 총괄할 새 단장을 맞이했다. 올 시즌 목표는 ' + goalLabel(utGoal0) + '이다.', openingFanReact(), true);
   addArt('league', '[구단]', '모기업, ' + teamFullName(teamId) + ' ' + S.league.year + '시즌 목표 "' + goalLabel(utGoal0) + '" 제시',
-    '모기업과 구단은 새 시즌 목표를 ' + goalLabel(utGoal0) + '(으)로 확정했다. 구단 신임도는 시즌 성적과 운영에 따라 오르내리며, 목표에 크게 미달하면 단장 교체까지 검토될 수 있다. 팬 여론 ' + Math.round(teamById(teamId).fanMood || 60) + ' · 구단 신임도 ' + Math.round(teamById(teamId).groupTrust || 58) + '.', openingFanReact(), true);
+    '모기업과 구단은 새 시즌 목표를 ' + goalLabel(utGoal0) + '(으)로 확정했다. 구단 신임도는 시즌 성적과 운영에 따라 오르내리며, 목표에 크게 미달하면 단장 교체까지 검토될 수 있다. 팬 여론 ' + Math.round(teamById(teamId).fanMood || 60) + ' · 구단 신임도 ' + Math.round(teamById(teamId).groupTrust || 58) + '.', goalFanReact(utGoal0), true);
   addArt('league', '[공지]', '2026 프로야구 규약 주요 제도 한눈에 보기',
     '1군 엔트리 29명 등록·27명 출장(8월 25일 이후 확대 33명/31명), 구단 보유 정원 68명. 일반 외국인 3명(동일 포지션 3명 불가)+아시아쿼터 1명. 경쟁균형세 상한 143억 9,723만 원(국내 선수 상위 40명 기준), 2027년부터 하한액 도입.', '', true);
   persist();
@@ -4561,7 +4745,7 @@ function onSeasonEnded() {
   }
   S.players.forEach(function (pl) { if (pl && pl.team === champ) addHonor(pl, 'ks'); });
   addArt('po', '[우승]', teamFullName(champ) + ', ' + lg.year + ' 한국시리즈 우승!',
-    '한국시리즈 전적 ' + seriesScoreTxt(po.ks) + '. ' + teamFullName(champ) + '이(가) 2026 시즌의 마지막에 웃었다. 선수단과 팬들이 하나가 된 순간이다.', fanReact('po'), true);
+    '한국시리즈 전적 ' + seriesScoreTxt(po.ks) + '. ' + teamFullName(champ) + '이(가) 2026 시즌의 마지막에 웃었다. 선수단과 팬들이 하나가 된 순간이다.', championFanReact(champ === lg.userTeam), true);
   /* 시즌 기록 → 통산 누적 */
   var pid, k;
   var keysB = ['g', 'ab', 'h', 'd2', 'd3', 'hr', 'rbi', 'bb', 'so', 'hbp', 'sb', 'cs', 'r'];
@@ -4588,7 +4772,7 @@ function onSeasonEnded() {
       t.underStreak = info.under > 0 ? (t.underStreak || 0) + 1 : 0;
       if (info.over > 0) {
         addArt('cbt', '[단독]', teamFullName(t.id) + ', 경쟁균형세 상한 초과… 제재금 ' + fmtMoney(info.overPenalty) + ' 부과',
-          '산정 총액 ' + fmtMoney(info.base) + '으로 상한 ' + fmtMoney(info.cap) + '을(를) ' + fmtMoney(info.over) + ' 초과했다. 제재율 ' + cbtRateLabel(info.overRate) + (info.streakOver >= 1 ? ' (' + (info.streakOver + 1) + '년 연속 초과)' : '') + '. 제재금은 야구발전기금에 납부된다.' + (info.pickDrop ? ' 2년 연속 이상 초과로 다음 연도 1라운드 지명권이 9단계 하락한다.' : ''), cbtFanReact(false), t.id === userTid);
+          '산정 총액 ' + fmtMoney(info.base) + '으로 상한 ' + fmtMoney(info.cap) + '을(를) ' + fmtMoney(info.over) + ' 초과했다. 제재율 ' + cbtRateLabel(info.overRate) + (info.streakOver >= 1 ? ' (' + (info.streakOver + 1) + '년 연속 초과)' : '') + '. 제재금은 야구발전기금에 납부된다.' + (info.pickDrop ? ' 2년 연속 이상 초과로 다음 연도 1라운드 지명권이 9단계 하락한다.' : ''), cbtFanReact(false, info.streakOver >= 1), t.id === userTid);
       } else if (info.under > 0) {
         addArt('cbt', '[단독]', teamFullName(t.id) + ', 경쟁균형세 하한 미달… 제재금 ' + fmtMoney(info.underPenalty) + ' 부과',
           '산정 총액 ' + fmtMoney(info.base) + '이(가) 하한 ' + fmtMoney(info.floor) + '에 ' + fmtMoney(info.under) + ' 미달했다. 제재율 ' + cbtRateLabel(info.underRate) + '.', cbtFanReact(true), t.id === userTid);
@@ -4610,7 +4794,7 @@ function onSeasonEnded() {
       t.mgr.trust = clamp((t.mgr.trust || 55) + (ok ? 8 : -10), 5, 99);
       addArt('league', ok ? '[목표 달성]' : '[목표 미달]', teamFullName(t.id) + ', ' + (ok ? '시즌 목표 달성(' + goalLabel(goal) + ')… 최종 ' + rk + '위' : '시즌 목표 미달… 최종 ' + rk + '위(목표 ' + goalLabel(goal) + ')'),
         teamFullName(t.id) + '이(가) ' + lg.year + '시즌을 ' + rk + '위로 마쳤다. 모기업 목표는 ' + goalLabel(goal) + '이었으며 ' + (ok ? '달성했다.' : '미달했다.') + ' 구단 신임도 ' + Math.round(t.groupTrust) + ' · 팬 여론 ' + Math.round(t.fanMood) + '.',
-        pickComments(ok ? ['목표 달성했으면 됐지', '다음 시즌은 더 위로 가자', '단장 고생했다'] : ['이 성적은 선 넘었다', '겨울에 대대적인 변화 필요', '신임도 떨어질 만하다'], 2), true);
+        fanReact(ok ? 'league_goal_ok' : 'league_goal_fail'), true);
     } else if (rk >= 8 && R() < 0.5 && t.mgr && !t.mgr.interim) {
       var old = t.mgr;
       var buy = round1((old.yrs || 0) * old.sal);
@@ -4618,7 +4802,7 @@ function onSeasonEnded() {
       t.mgr = genManagerObj(Math.random, null, 0, false);
       t.mgr.trust = 50;
       addArt('mgr', '[단독]', teamFullName(t.id) + ', ' + old.name + ' 감독 경질… ' + t.mgr.name + ' 신임 감독 선임',
-        teamFullName(t.id) + '이(가) ' + rk + '위 부진의 책임을 물어 ' + old.name + ' 감독을 경질하고 ' + t.mgr.name + ' 신임 감독을 선임했다. 잔여 계약 위약금 ' + fmtMoney(buy) + '.', fanReact('mgr'));
+        teamFullName(t.id) + '이(가) ' + rk + '위 부진의 책임을 물어 ' + old.name + ' 감독을 경질하고 ' + t.mgr.name + ' 신임 감독을 선임했다. 잔여 계약 위약금 ' + fmtMoney(buy) + '.', fanReact('mgr_fire_new'));
     }
   });
   try { checkGmDismissal(); } catch (eGm) {}
@@ -4649,11 +4833,11 @@ function onSeasonEnded() {
       if (execOpt) {
         p.yrs = oy;
         addArt('fa', '[옵션 실행]', p.name + ', +' + oy + '년 구단 옵션 실행으로 잔류',
-          teamFullName(p.team) + '이(가) ' + p.name + '의 +' + oy + '년 구단 옵션을 실행해 계약을 연장했다.', '');
+          teamFullName(p.team) + '이(가) ' + p.name + '의 +' + oy + '년 구단 옵션을 실행해 계약을 연장했다.', faFanReact('option_exec'));
         continue;
       } else {
         addArt('fa', '[옵션 미실행]', p.name + ', 구단 옵션 미실행으로 시장 진입',
-          teamFullName(p.team) + '이(가) ' + p.name + '의 +' + oy + '년 옵션을 실행하지 않기로 결정했다.', '');
+          teamFullName(p.team) + '이(가) ' + p.name + '의 +' + oy + '년 옵션을 실행하지 않기로 결정했다.', faFanReact('option_decline'));
       }
     }
     if (p.yrs > 0) continue;
@@ -4714,8 +4898,7 @@ function postingEligibleList(tid) {
   return out;
 }
 function postingFanReact(isUser, feeEok) {
-  if (isUser) return pickComments(['이적료 ㅉㅉ 잘 받았다', '미국 가서도 잘하고 오자', '이 돈으로 FA 하나 더 데려오자', '구단 재정 숨통 트였다'], 2);
-  return pickComments(['저 구단 또 선수 팔았네', '포스팅 이적료 제대로 챙겼다', '우리 구단도 키워서 보내자'], 2);
+  return pickComments(FAN_LINES[isUser ? 'posting_user' : 'posting_other'], 2);
 }
 /* 포스팅 실행 — opts: { ai: true } · 반환 { ok, player, tid, offer, entry } 또는 { err } */
 function postingExecute(pidOrP, opts) {
@@ -4898,7 +5081,7 @@ function draftFinish() {
   S.league.pickOwners = initPickOwners();
   var upicks = (d.userPicks || []).length;
   addArt('draft', '[드래프트]', S.league.year + ' 신인 드래프트 완료… ' + userTeamName() + ' ' + upicks + '명 지명',
-    '전년도 최종 순위 역순으로 1~11라운드까지 총 ' + (d.order.length) + '명이 지명됐다. ' + userTeamName() + '은(는) ' + upicks + '명의 신인을 영입하며 미래 전력을 보강했다. 정규시즌은 남은 일정을 이어간다.', fanReact('draft'), true);
+    '전년도 최종 순위 역순으로 1~11라운드까지 총 ' + (d.order.length) + '명이 지명됐다. ' + userTeamName() + '은(는) ' + upicks + '명의 신인을 영입하며 미래 전력을 보강했다. 정규시즌은 남은 일정을 이어간다.', fanReact('draft_summary', 3), true);
   persist('league', 'off', 'scout', 'players', 'news');
 }
 function draftProspectToTeam(pr, tid) {
@@ -5306,7 +5489,7 @@ function completeUserSignFA(faPid, terms, comp) {
   var body = (fromTeam !== userTid ? fromName + '에서 FA로 풀린 ' : 'FA 자격을 얻은 ') + p.name + '(' + (POS_SHORT[p.pos] || p.pos) + ', ' + p.age + '세, ' + (p.faGrade || '') + '등급)이(가) ' + teamFullName(userTid) + '과(와) ' + termLbl + (oy > 0 ? ' 최대 ' + fmtMoney(maxTotal) + '(보장 ' + fmtMoney(guarTotal) + ')' : ' 총액 ' + fmtMoney(guarTotal)) + '에 사인했다. 연봉 ' + fmtMoney(terms.sal) + (terms.bonus ? ' + 계약금 ' + fmtMoney(terms.bonus) : '') + (terms.opt ? ' + 연간 옵션 ' + fmtMoney(terms.opt) : '') + '. ';
   if (comp.cash) body += (comp.takenPid ? '보상선수로 ' + takenName + '이(가) ' + fromName + '으로 이적했고, ' : '보상선수 없이 ') + '보상금 ' + fmtMoney(comp.cash) + '이 다음 시즌 예산에서 차감된다. ';
   if (terms.role) body += '구단은 ' + terms.role + '을(를) 약속했다.';
-  addArt('fa', '[오피셜]', head, body, faFanReact('resign', 1), true);
+  addArt('fa', '[오피셜]', head, body, (fromTeam === userTid ? faKeepFanReact(guarTotal) : faSignFanReact(p, guarTotal)), true);
   sanitizeUserTeam();
   persist('players', 'off', 'league', 'team', 'news');
   return { player: p, takenPid: comp.takenPid, cash: comp.cash || 0 };
@@ -5472,7 +5655,7 @@ function resolveUnsignedFA(p, ask) {
     p.faLeft = 2; p.faContract = false; p.faGrade = null; p.faGradeYear = null;
     if (S.off) S.off.faLog.push({ kind: 'stay', pid: p.id, text: p.name + ' FA 재수 종료 — ' + fromName + ' 1년 ' + fmtMoney(sal2) + ' 잔류' });
     addArt('fa', '[잔류]', p.name + ', ' + fromName + '과 1년 ' + fmtMoney(sal2) + ' 재계약… FA 재수 마감',
-      fromName + '이(가) 두 시즌 연속 FA 시장에서 계약하지 못한 ' + p.name + '과 1년 ' + fmtMoney(sal2) + '에 재계약했다. 당장은 FA 자격을 잃고 2년 뒤 다시 자격을 얻는다.', faFanReact('resign', sal2));
+      fromName + '이(가) 두 시즌 연속 FA 시장에서 계약하지 못한 ' + p.name + '과 1년 ' + fmtMoney(sal2) + '에 재계약했다. 당장은 FA 자격을 잃고 2년 뒤 다시 자격을 얻는다.', faFanReact('reentry_close'));
     return { kind: 'resign' };
   }
   var sal1 = round1(Math.max(0.3, Math.min(prev * 0.85, askSal * 0.8)));
@@ -5480,7 +5663,7 @@ function resolveUnsignedFA(p, ask) {
   p.faLeft = 0; p.faContract = true; p.faGrade = null; p.faGradeYear = null;
   if (S.off) S.off.faLog.push({ kind: 'stay', pid: p.id, text: p.name + ' 잔류 (FA 미계약 → 연봉조정 ' + fmtMoney(sal1) + ' · 내년 요구 ' + Math.round(p.faAskCut * 100) + '%)' });
   addArt('fa', '[잔류]', p.name + ', ' + fromName + '과 1년 ' + fmtMoney(sal1) + ' 재계약… 내년 FA 재수',
-    fromName + '이(가) 시장에서 계약하지 못한 ' + p.name + '과 1년 ' + fmtMoney(sal1) + '에 재계약했다. 다음 겨울 FA에 다시 나오면 요구 연봉이 25% 낮아진다.', faFanReact('resign', sal1));
+    fromName + '이(가) 시장에서 계약하지 못한 ' + p.name + '과 1년 ' + fmtMoney(sal1) + '에 재계약했다. 다음 겨울 FA에 다시 나오면 요구 연봉이 25% 낮아진다.', faFanReact('reentry'));
   return { kind: 'resign' };
 }
 function aiSignStep() {
@@ -5584,7 +5767,7 @@ function aiCompleteFA(pid, toTid, ask, cashToUser) {
     body = '우리 구단 FA ' + p.name + '이(가) ' + teamFullName(toTid) + '으로 이적했다. ' + (cashToUser ? '보상금 ' + fmtMoney(cashToUser) + '이 다음 시즌 예산에 반영된다.' : '');
     sanitizeUserTeam();
   }
-  addArt('fa', tag, head, body, faFanReact(toTid === S.league.userTeam ? (fromTeam === S.league.userTeam ? 'keep' : 'sign') : (fromTeam === S.league.userTeam ? 'leave' : 'sign'), p.sal), fromTeam === S.league.userTeam);
+  addArt('fa', tag, head, body, (toTid === S.league.userTeam ? faSignFanReact(p, sal * yrs) : (fromTeam === S.league.userTeam ? faLeaveFanReact(cashToUser) : faFanReact('ai_move'))), fromTeam === S.league.userTeam);
 }
 /* 우리 FA가 AI로 이적할 때: 보상 방식 선택(현금 vs 보상선수) */
 function compAiChoice(kind) {
@@ -5632,7 +5815,7 @@ function compAiPick(pid) {
   ut.cashAdj = round1((ut.cashAdj || 0) + cash);
   S.off.comp = null;
   addArt('fa', '[보상]', teamShort(c.toTeam) + ', 보상선수로 ' + cp.name + ' 지명… ' + faP.name + ' 보상 마무리',
-    teamFullName(c.toTeam) + '이(가) ' + faP.name + ' 영입에 따른 보상선수로 우리 구단의 ' + cp.name + '(' + (POS_SHORT[cp.pos] || cp.pos) + ')을(를) 지명했다. 현금 보상 ' + fmtMoney(cash) + '도 함께 받는다.', fanReact('fa'), true);
+    teamFullName(c.toTeam) + '이(가) ' + faP.name + ' 영입에 따른 보상선수로 우리 구단의 ' + cp.name + '(' + (POS_SHORT[cp.pos] || cp.pos) + ')을(를) 지명했다. 현금 보상 ' + fmtMoney(cash) + '도 함께 받는다.', faFanReact('comp'), true);
   sanitizeUserTeam();
   persist('off', 'players', 'league', 'news', 'team');
   return { done: aiSignStep(), taken: cp };
@@ -5776,10 +5959,10 @@ function openNextSeason() {
       else if ((lg.retiredCands || []).length > rc0) summary.newRetiredNums.push({ name: p.name, team: rTid, no: p.no, pending: true });
       if (p.pendingRetire) {
         if (p.team === userTid || ovr(p) >= 62) addArt('league', '[은퇴]', p.name + ', ' + p.age + '세로 현역 은퇴… "FA 시장에서 계약하지 못해"',
-          teamFullName(rTid) + '의 ' + p.name + '이(가) FA 시장에서 끝내 계약하지 못하고 ' + p.age + '세에 현역 은퇴를 택했다. ' + (p.pos === 'P' ? carPitLine(p) : carBatLine(p)) + '.', retireFanReact());
+          teamFullName(rTid) + '의 ' + p.name + '이(가) FA 시장에서 끝내 계약하지 못하고 ' + p.age + '세에 현역 은퇴를 택했다. ' + (p.pos === 'P' ? carPitLine(p) : carBatLine(p)) + '.', retireFanReact('fa'));
       } else if (p.team === userTid || ovr(p) >= 70) {
         summary.retired.push({ pid: p.id, name: p.name, age: p.age });
-        if (p.team === userTid) addArt('league', '[은퇴]', p.name + ', 현역 은퇴 선언… ' + p.age + '세', userTeamName() + '의 ' + p.name + '이(가) 유니폼을 벗었다. ' + (p.pos === 'P' ? carPitLine(p) : carBatLine(p)) + '.', retireFanReact());
+        if (p.team === userTid) addArt('league', '[은퇴]', p.name + ', 현역 은퇴 선언… ' + p.age + '세', userTeamName() + '의 ' + p.name + '이(가) 유니폼을 벗었다. ' + (p.pos === 'P' ? carPitLine(p) : carBatLine(p)) + '.', retireFanReact('general'));
       }
       continue;
     }
@@ -5903,7 +6086,7 @@ function openNextSeason() {
   addArt('league', '[시즌 개막]', lg.year + ' 프로야구 리그 개막… ' + userTeamName() + ', 새 시즌 출발',
     '스프링캠프를 마치고 ' + lg.year + ' 시즌이 막을 올린다. ' + userTeamName() + '의 시즌 연봉 예산은 ' + fmtMoney(summary.budget) + ', 모기업 목표는 ' + goalLabel(utGoalN) + '이다. 구단 신임도 ' + Math.round(teamById(userTid).groupTrust || 58) + ' · 팬 여론 ' + Math.round(teamById(userTid).fanMood || 60) + '.', openingFanReact(), true);
   addArt('league', '[구단]', '모기업, ' + userTeamName() + ' ' + lg.year + '시즌 목표 "' + goalLabel(utGoalN) + '" 제시',
-    '모기업이 ' + userTeamName() + '에 ' + lg.year + '시즌 목표를 ' + goalLabel(utGoalN) + '(으)로 제시했다. 지난 시즌 성적·전력 변화를 반영한 현실적인 목표다. 목표 미달이 거듭되면 구단 신임도가 떨어지고 단장 교체까지 이어질 수 있다.', openingFanReact(), true);
+    '모기업이 ' + userTeamName() + '에 ' + lg.year + '시즌 목표를 ' + goalLabel(utGoalN) + '(으)로 제시했다. 지난 시즌 성적·전력 변화를 반영한 현실적인 목표다. 목표 미달이 거듭되면 구단 신임도가 떨어지고 단장 교체까지 이어질 수 있다.', goalFanReact(utGoalN), true);
   persist();
   summary.cbt = cbtInfo(userTid);
   return summary;
@@ -6225,7 +6408,7 @@ function executeTrade(aiTid, receive, give, stance) {
   var recvNames = receive.map(assetLabel).join(', ');
   var stanceTxt = stance ? ' (' + stance.label + ' 성향의 ' + teamShort(aiTid) + ')' : '';
   addArt('trade', '[속보]', teamShort(aiTid) + '↔' + teamShort(userTid) + ' 전격 트레이드… ' + recvNames + ' ↔ ' + giveNames,
-    '[프로야구 공식 발표] ' + teamFullName(userTid) + '이(가) ' + teamFullName(aiTid) + '과(와) ' + recvNames + '을(를) 받고 ' + giveNames + '을(를) 내주는 트레이드에 합의했다. 양 구단 단장이 1:1 직접 협상 끝에 전격 합의했다' + stanceTxt + '. 트레이드는 프로야구 규약에 따라 즉시 효력이 발생하며, 양 구단 단장은 "팀에 꼭 필요한 보강"이라고 입을 모았다.', fanReact('trade'), true);
+    '[프로야구 공식 발표] ' + teamFullName(userTid) + '이(가) ' + teamFullName(aiTid) + '과(와) ' + recvNames + '을(를) 받고 ' + giveNames + '을(를) 내주는 트레이드에 합의했다. 양 구단 단장이 1:1 직접 협상 끝에 전격 합의했다' + stanceTxt + '. 트레이드는 프로야구 규약에 따라 즉시 효력이 발생하며, 양 구단 단장은 "팀에 꼭 필요한 보강"이라고 입을 모았다.', fanReact('trade_user', 3), true);
   sanitizeUserTeam();
   persist('players', 'league', 'team', 'news');
   return true;
@@ -6282,7 +6465,7 @@ function signForeignCandidate(kind, idx) {
   }
   var total = p.sal;
   addArt('foreign', '[오피셜]', userTeamName() + ', ' + (kind === 'asia' ? '아시아쿼터' : '외국인') + ' ' + (p.pos === 'P' ? '투수' : '타자') + ' ' + p.name + ' 영입',
-    userTeamName() + '이(가) ' + (kind === 'asia' ? '아시아쿼터' : '일반 외국인') + ' ' + (POS_LABEL[p.pos] || p.pos) + ' ' + p.name + '(' + p.age + '세, 종합 ' + ovr(p) + ')을(를) 영입했다. 연봉 ' + fmtMoney(total) + ', 1년 계약.' + (inSeason ? ' 시즌 중 교체 ' + (kind === 'asia' ? (meta.asiaRep + '/1') : (meta.frRep + '/2')) + '회째다.' : ''), foreignFanReact('sign', ovr(p), kind === 'asia'), true);
+    userTeamName() + '이(가) ' + (kind === 'asia' ? '아시아쿼터' : '일반 외국인') + ' ' + (POS_LABEL[p.pos] || p.pos) + ' ' + p.name + '(' + p.age + '세, 종합 ' + ovr(p) + ')을(를) 영입했다. 연봉 ' + fmtMoney(total) + ', 1년 계약.' + (inSeason ? ' 시즌 중 교체 ' + (kind === 'asia' ? (meta.asiaRep + '/1') : (meta.frRep + '/2')) + '회째다.' : ''), foreignFanReact('sign', ovr(p), kind === 'asia', p.pos), true);
   sanitizeUserTeam();
   persist('players', 'scout', 'league', 'team', 'news');
   return { ok: true, p: p };
@@ -6343,7 +6526,7 @@ function releaseDomestic(pid) {
   if (S.teamCfg && S.teamCfg.lineup) sanitizeUserTeam();
   addArt('league', '[방출]', userTeamName() + ', ' + name + ' 방출(보류 제외) 공시',
     userTeamName() + '이(가) ' + name + '(' + p.age + '세, ' + (POS_LABEL[p.pos] || p.pos) + ')을(를) 방출했다.' + (pen > 0 ? ' 잔여 계약 정산 ' + fmtMoney(pen) + '이 반영됐다.' : ' 선수단은 새 시즌 정원 정리에 들어갔다.'),
-    pickComments(['아쉽지만 자리 정리 필요했지', '타팀 가서 잘 풀리길', '새 유망주 자리 열렸네'], 2));
+    fanReact('league_release'));
   persist('players', 'team', 'league', 'scout', 'off', 'news');
   return { ok: true, name: name, pen: pen };
 }
@@ -6377,7 +6560,7 @@ function signReleasedPlayer(pid, asFoster) {
   P.set(p.id, p);
   addArt('league', '[영입]', userTeamName() + ', 방출선수 ' + p.name + ' ' + (asFoster ? '육성' : '정식') + ' 영입',
     userTeamName() + '이(가) 자유계약으로 풀린 ' + p.name + '(' + p.age + '세, ' + (POS_LABEL[p.pos] || p.pos) + ', 종합 ' + ovr(p) + ')을(를) 연봉 ' + fmtMoney(p.sal) + '에 ' + (asFoster ? '육성선수로 ' : '') + '영입했다.',
-    pickComments(['저비용 고효율 노렸네', '기회 주면 해줄 수도', '2군 뎁스 보강 굿'], 2));
+    fanReact('league_sign_released'));
   persist('players', 'scout', 'league', 'news');
   return { ok: true, p: p };
 }
@@ -6745,7 +6928,7 @@ function checkGmDismissal() {
   lg.gmHistory.push({ year: lg.year, from: fromTeam, to: null, note: '경질' });
   addArt('league', '[단독]', teamFullName(fromTeam) + ', 단장 경질… ' + lg.year + '시즌 부진 책임',
     teamFullName(fromTeam) + '이(가) ' + rk + '위에 그친 ' + lg.year + '시즌의 책임을 물어 단장을 경질했다. 모기업 신임도는 ' + Math.round(trust) + '까지 떨어졌다. 구단은 후임 단장 선임 절차에 들어갔다.',
-    pickComments(['결국 칼을 뽑았네', '성적 안 나오면 책임지는 게 맞지', '다른 팀 가서 복수해라', '구단도 똑같이 책임져야지'], 3), true);
+    fanReact('gm_fired', 3), true);
   return lg.gmStatus;
 }
 /* 오프시즌(스토브리그) 도중 경질 후 새 구단 단장으로 취임할 때, S.off의 구단 귀속 데이터를
@@ -6857,7 +7040,7 @@ function acceptJobOffer(tid) {
   lg.gmStatus = null;
   addArt('league', '[단독]', oldName + ' 전 단장, ' + teamFullName(tid) + ' 새 단장 선임… ' + histYear + '시즌 후 재취업',
     '지난 시즌 ' + oldName + '에서 물러난 단장이 ' + teamFullName(tid) + '의 새 단장으로 취임했다. 구단은 재건을 맡기며 목표를 ' + goalLabel(8) + '로 낮춰 제시했다. 계약은 다년이며 전권을 위임한다는 방침이다.',
-    pickComments(['경험 있는 단장 데려왔네', '이번엔 제대로 해보자', '새 구단에서 명예 회복 각이다', '어떤 로스터를 만들지 기대된다'], 3), true);
+    fanReact('gm_hired', 3), true);
   try { UI.modal = null; } catch (e1) {}
   try { persist(); } catch (e2) {}
   return { ok: true, tid: tid, name: teamFullName(tid), goal: t.goal };
@@ -6918,7 +7101,7 @@ function retireNumberNow(entry) {
   lg.retiredNums.push(entry);
   addArt('hall', '[영구결번]', teamFullName(entry.team) + ', ' + entry.name + ' 등번호 ' + entry.no + ' 영구결번 지정',
     teamFullName(entry.team) + '이(가) ' + entry.tenure + '시즌 동안 팀을 지킨 ' + entry.name + '의 등번호 ' + entry.no + '을(를) 영구결번으로 지정했다. ' + careerLineOf(entry) + '. 구단 역사에 영원히 남는다.',
-    pickComments(['그 번호는 영원히 저 선수 거지', '추억 하나 보물창고로 박제됐다', '다음에 같은 번호는 못 보겠네', '레전드의 예우다'], 2), true);
+    fanReact('hall_number'), true);
   return true;
 }
 function recordLegendOnRetire(p, tid, reason) {
@@ -6933,7 +7116,7 @@ function recordLegendOnRetire(p, tid, reason) {
     lg.hof.push(entry);
     addArt('hall', '[명예의 전당]', entry.name + ', ' + lg.year + '년 명예의 전당 헌액… 통산 WAR ' + entry.war.toFixed(1),
       entry.name + '(' + (POS_LABEL[p.pos] || p.pos) + ', ' + (tid ? teamFullName(tid) : '무소속') + ')이(가) ' + lg.year + '년 명예의 전당에 헌액됐다. ' + careerLineOf(entry) + (honorsLine(p) ? ' · ' + honorsLine(p) : '') + '.',
-      pickComments(['야구의 역사에 이름을 남겼다', '이 선수 은퇴한다니 세월 빠르다', '명당 헌액 당연한 레전드', '직관으로 봤던 게 자랑거리 된다'], 2), tid === lg.userTeam);
+      fanReact('hall_hof'), tid === lg.userTeam);
   }
   if (isNumberRetireQualified(p) && p.no) {
     if (tid === lg.userTeam) {
@@ -6942,7 +7125,7 @@ function recordLegendOnRetire(p, tid, reason) {
         lg.retiredCands.push(entry);
         addArt('hall', '[영구결번 후보]', teamFullName(tid) + ', ' + entry.name + ' 등번호 ' + entry.no + ' 영구결번 검토… "' + entry.tenure + '시즌 공헌"',
           teamFullName(tid) + '이(가) ' + entry.tenure + '시즌을 뛰고 은퇴한 ' + entry.name + '의 등번호 ' + entry.no + ' 영구결번을 검토하고 있다. 기록 탭의 명예의 전당 화면에서 영구결번 지정 여부를 결정할 수 있다.',
-          pickComments(['당연히 영구결번 가야지', '결정해라 단장님', '저 번호는 영원히 간직해야지'], 2), true);
+          fanReact('hall_cand'), true);
       }
     } else {
       retireNumberNow(entry);
@@ -7082,7 +7265,7 @@ function sdExecutePick(d, pick, p) {
   if (toTeam === lg.userTeam) d.userPicks.push(rec);
   addArt('sd2', '[2차 드래프트]', teamFullName(toTeam) + ', ' + pick.r + '라운드 ' + p.name + ' 지명… ' + teamShort(orig) + '에서 영입',
     teamFullName(toTeam) + '이(가) ' + pick.r + '라운드에서 ' + teamFullName(orig) + '의 ' + p.name + '(' + (POS_LABEL[p.pos] || p.pos) + ', ' + p.age + '세, 종합 ' + ovr(p) + ')을(를) 지명했다. 양도금 ' + fmtMoney(comp) + '이 원소속 구단에 지급된다.',
-    pickComments([p.name + ' 데려왔네', '2차 드래프트도 쏠쏠하네', '기회 받으면 터질 수도', '양도금 ' + fmtMoney(comp) + '이면 합리적'], 2), toTeam === lg.userTeam);
+    sd2PickFanReact(p.name, fmtMoney(comp)), toTeam === lg.userTeam);
   return rec;
 }
 function sdAiPick(d, pick) {
@@ -7159,7 +7342,7 @@ function sdFinish() {
   lg.lastDraft2 = { year: d.year, picks: picks, total: n };
   addArt('sd2', '[2차 드래프트]', d.year + ' 2차 드래프트 완료… 총 ' + n + '명 이동, ' + teamFullName(lg.userTeam) + ' ' + up + '명 지명',
     '보호선수 35명을 제외한 선수를 대상으로 1~3라운드(하위 3개 구단 추가 지명권) 지명이 끝났다. 이번 드래프트에서 총 ' + n + '명이 팀을 옮겼다. ' + teamFullName(lg.userTeam) + '은(는) ' + up + '명을 영입했다.',
-    fanReact('draft'), true);
+    fanReact('sd2_summary', 3), true);
   persist('league', 'off', 'players', 'news', 'team');
 }
 function toggleDraft2Rule() {
@@ -7376,7 +7559,7 @@ function hireManagerFromInterview() {
   S.league.mgrCands = null;
   S.league.mgrInterview = null;
   addArt('mgr', '[단독]', userTeamName() + ', ' + c.name + ' 신임 감독 선임… ' + iv.offerYrs + '년 ' + fmtMoney(iv.offerSal) + ' 계약',
-    userTeamName() + '이(가) 면접을 거쳐 ' + c.name + '(' + c.age + '세, ' + MGR_TYPES[c.type] + ')을(를) 새 감독으로 선임했다. 계약 기간 ' + iv.offerYrs + '년, 연봉 ' + fmtMoney(iv.offerSal) + '.' + (old && old.interim ? ' 수석코치 ' + old.name + ' 대행 체제는 막을 내린다.' : ''), fanReact('mgr2'), true);
+    userTeamName() + '이(가) 면접을 거쳐 ' + c.name + '(' + c.age + '세, ' + MGR_TYPES[c.type] + ')을(를) 새 감독으로 선임했다. 계약 기간 ' + iv.offerYrs + '년, 연봉 ' + fmtMoney(iv.offerSal) + '.' + (old && old.interim ? ' 수석코치 ' + old.name + ' 대행 체제는 막을 내린다.' : ''), mgrHireFanReact(c.type, !!(old && old.interim)), true);
   persist('league', 'news');
   return t.mgr;
 }
@@ -7397,7 +7580,7 @@ function doFireManager(reasonIdx) {
   S.league.mgrCands = genManagerCandidates();
   S.league.mgrInterview = null;
   addArt('mgr', '[단독]', userTeamName() + ', ' + old.name + ' 감독 경질… 수석코치 ' + t.coach.name + ' 대행 체제',
-    userTeamName() + '이(가) ' + old.name + ' 감독을 경질했다. 사유는 "' + (MGR_FIRE_REASONS[reasonIdx] || MGR_FIRE_REASONS[0]) + '". 잔여 계약 기간 ' + (old.yrs || 0) + '년에 해당하는 위약금 ' + fmtMoney(buy) + '을(를) 정산했고, 당분간 수석코치 ' + t.coach.name + '이(가) 감독 대행을 맡는다. 구단은 곧 새 감독 면접에 들어간다.', fanReact('mgr'), true);
+    userTeamName() + '이(가) ' + old.name + ' 감독을 경질했다. 사유는 "' + (MGR_FIRE_REASONS[reasonIdx] || MGR_FIRE_REASONS[0]) + '". 잔여 계약 기간 ' + (old.yrs || 0) + '년에 해당하는 위약금 ' + fmtMoney(buy) + '을(를) 정산했고, 당분간 수석코치 ' + t.coach.name + '이(가) 감독 대행을 맡는다. 구단은 곧 새 감독 면접에 들어간다.', fanReact('mgr_fire_interim', 3), true);
   persist('league', 'news');
   return { buy: buy, interim: interim };
 }
@@ -7431,7 +7614,7 @@ function groupMeetingAct(kind, arg) {
       t.groupTrust = clamp(trust + 4, 5, 99);
       res.ok = true;
       res.lines.push('회장: "좋습니다. 올 시즌 목표를 ' + g + '위 이내로 잡죠. 구단도 뒷받침하겠습니다."');
-      addArt('group', '[구단]', userTeamName() + ', 시즌 목표 ' + g + '위 이내로 조정', '모그룹과의 회의에서 구단의 시즌 목표가 ' + g + '위 이내로 조정됐다.', fanReact('group'));
+      addArt('group', '[구단]', userTeamName() + ', 시즌 목표 ' + g + '위 이내로 조정', '모그룹과의 회의에서 구단의 시즌 목표가 ' + g + '위 이내로 조정됐다.', fanReact('group_goal'));
     } else {
       t.groupTrust = clamp(trust - 2, 5, 99);
       res.lines.push('회장: "지금 전력으로 ' + g + '위는 무리입니다. 현실적인 목표를 세우세요."');
@@ -7445,7 +7628,7 @@ function groupMeetingAct(kind, arg) {
       t.fanMood = clamp((t.fanMood || 60) + 3, 5, 99);
       res.ok = true;
       res.lines.push('회장: "이번만입니다. ' + fmtMoney(amt) + ' 추가 지원을 승인하겠습니다. 성적으로 증명하십시오."');
-      addArt('group', '[구단]', userTeamName() + ' 모그룹, 추가 지원금 ' + fmtMoney(amt) + ' 승인', '모그룹이 FA·외국인 영입을 위한 추가 예산 ' + fmtMoney(amt) + '을(를) 승인했다. 이번 시즌 연봉 예산이 ' + fmtMoney(t.budget) + '으로 늘어난다.', fanReact('group'), true);
+      addArt('group', '[구단]', userTeamName() + ' 모그룹, 추가 지원금 ' + fmtMoney(amt) + ' 승인', '모그룹이 FA·외국인 영입을 위한 추가 예산 ' + fmtMoney(amt) + '을(를) 승인했다. 이번 시즌 연봉 예산이 ' + fmtMoney(t.budget) + '으로 늘어난다.', fanReact('group_budget', 3), true);
     } else {
       t.groupTrust = clamp(trust - 3, 5, 99);
       res.lines.push('회장: "' + (cbt.over > 0 ? '경쟁균형세까지 초과한 구단에 더 쓸 돈은 없습니다. ' : '') + '지갑은 이미 열었습니다. 먼저 성적으로 보여 주십시오."');
@@ -7460,7 +7643,7 @@ function groupMeetingAct(kind, arg) {
       t.fanMood = clamp((t.fanMood || 60) - 4, 5, 99);
       res.ok = true;
       res.lines.push('회장: "알겠습니다. ' + yrs + '년간 리빌딩을 허용하겠습니다. 그동안 순위 압박은 접고, 유망주 육성에 집중하십시오."');
-      addArt('group', '[구단]', userTeamName() + ', 모그룹에 리빌딩 유예 승인… ' + yrs + '년 육성 체제', '모그룹이 ' + yrs + '년간의 리빌딩 계획을 승인했다. 당분간 성적 압박보다 유망주 육성과 전력 재정비에 무게를 둔다.', fanReact('group'));
+      addArt('group', '[구단]', userTeamName() + ', 모그룹에 리빌딩 유예 승인… ' + yrs + '년 육성 체제', '모그룹이 ' + yrs + '년간의 리빌딩 계획을 승인했다. 당분간 성적 압박보다 유망주 육성과 전력 재정비에 무게를 둔다.', fanReact('group_rebuild'));
     } else {
       t.groupTrust = clamp(trust - 4, 5, 99);
       res.lines.push('회장: "리빌딩이라니요. 팬들이 그동안 얼마나 기다렸는데. 올해는 성적으로 답하십시오."');
@@ -7997,7 +8180,7 @@ function retirePlayerAsCoach(p, roleOption) {
   syncTeamCoach(t);
   /* 4) 은퇴 뉴스 + 코치 취임 오피셜 뉴스 */
   addArt('mgr', '[은퇴]', nm + ', ' + age + '세로 현역 은퇴… "' + teamFullName(tid) + '의 유니폼은 코치로 이어갑니다"',
-    teamFullName(tid) + '의 베테랑 ' + nm + '(' + age + '세)이(가) ' + S.league.year + '시즌을 끝으로 현역 생활을 마감했다. ' + (p.pos === 'P' ? carPitLine(p) : carBatLine(p)) + '의 발자취를 남겼다.', retireFanReact());
+    teamFullName(tid) + '의 베테랑 ' + nm + '(' + age + '세)이(가) ' + S.league.year + '시즌을 끝으로 현역 생활을 마감했다. ' + (p.pos === 'P' ? carPitLine(p) : carBatLine(p)) + '의 발자취를 남겼다.', retireFanReact('general'));
   addArt('mgr', '[오피셜]', teamFullName(tid) + ', ' + nm + ' ' + role + ' 선임… "' + (grp === '1군' ? '1군' : grp) + '에서 지도자로 새 출발"',
     teamFullName(tid) + '이(가) 현역에서 물러난 ' + nm + '을(를) ' + grp + ' ' + role + '로 영입했다. 계약 기간 ' + yrs + '년 · 연봉 ' + fmtMoney(sal) + '. ' + nm + ' 코치는 "' + nm[0] + ' 코치로서 후배들에게 (구)단의 야구를 전수하겠다"고 소감을 밝혔다.', coachFanReact('former'), true);
   persist('league', 'players', 'team', 'news');
@@ -8019,7 +8202,7 @@ function retireHonorOnly(p) {
   try { recordLegendOnRetire(p, hTid, '명예 은퇴'); } catch (eLeg0) {}
   try { sanitizeUserTeam(); } catch (e) {}
   addArt('mgr', '[은퇴]', nm + ', ' + age + '세로 명예 은퇴… "' + teamFullName(S.league.userTeam) + '에서 행복한 기억만 남기고 물러납니다"',
-    teamFullName(S.league.userTeam) + '의 ' + nm + '(' + age + '세)이(가) ' + S.league.year + '시즌을 끝으로 명예 은퇴를 선언했다. ' + (p.pos === 'P' ? carPitLine(p) : carBatLine(p)) + '.', retireFanReact());
+    teamFullName(S.league.userTeam) + '의 ' + nm + '(' + age + '세)이(가) ' + S.league.year + '시즌을 끝으로 명예 은퇴를 선언했다. ' + (p.pos === 'P' ? carPitLine(p) : carBatLine(p)) + '.', retireFanReact('general'));
   persist('league', 'players', 'team', 'news');
   return true;
 }
@@ -8420,7 +8603,7 @@ function meetAcceptNeg() {
     if (S.off && S.off.negDone) S.off.negDone[p.id] = true;
     if (isFr && S.off && S.off.fa && S.off.fa.signed) S.off.fa.signed[p.id] = true;
     addArt('fa', '[오피셜]', p.name + ', ' + teamFullName(userTid) + '과 ' + tLbl + (oy > 0 ? ' 최대 ' : ' 총액 ') + fTotal + ' 재계약',
-      teamFullName(userTid) + '이(가) ' + p.name + '과(와) ' + (isFr ? (p.asia ? '아시아쿼터 재계약' : '외국인 재계약') : '재계약') + '을 맺었다. 연봉 ' + fText + (p.bonus ? ', 계약금 ' + (isFr ? fmtUsd(p.bonus) : fmtMoney(p.bonus)) : '') + (p.opt ? ', 연간 옵션 ' + (isFr ? fmtUsd(p.opt) : fmtMoney(p.opt)) : '') + '.', isFr ? foreignFanReact('sign', ovr(p), !!p.asia) : faFanReact('resign', p.sal));
+      teamFullName(userTid) + '이(가) ' + p.name + '과(와) ' + (isFr ? (p.asia ? '아시아쿼터 재계약' : '외국인 재계약') : '재계약') + '을 맺었다. 연봉 ' + fText + (p.bonus ? ', 계약금 ' + (isFr ? fmtUsd(p.bonus) : fmtMoney(p.bonus)) : '') + (p.opt ? ', 연간 옵션 ' + (isFr ? fmtUsd(p.opt) : fmtMoney(p.opt)) : '') + '.', isFr ? foreignFanReact('resign', ovr(p), !!p.asia, p.pos) : faFanReact('resign', p.sal));
     M.stage = 'done'; M.resolved = 'accepted';
     persist('players', 'off', 'team', 'league', 'news');
     return M.result;
@@ -8452,7 +8635,7 @@ function meetAcceptNeg() {
       if (S.off.negDone) S.off.negDone[p.id] = true;
       var total = round1(terms.sal * terms.yrs + terms.bonus);
       addArt('fa', '[오피셜]', p.name + ', ' + teamFullName(userTid) + ' 잔류… ' + terms.yrs + '년 총액 ' + fmtMoney(total) + ' 계약',
-        'FA ' + p.name + '(' + (p.faGrade || '') + '등급)이(가) ' + teamFullName(userTid) + '에 남는다. 연봉 ' + fmtMoney(terms.sal) + (terms.bonus ? ', 계약금 ' + fmtMoney(terms.bonus) : '') + (terms.opt ? ', 옵션 ' + fmtMoney(terms.opt) : '') + '.', faFanReact('keep', terms.sal), true);
+        'FA ' + p.name + '(' + (p.faGrade || '') + '등급)이(가) ' + teamFullName(userTid) + '에 남는다. 연봉 ' + fmtMoney(terms.sal) + (terms.bonus ? ', 계약금 ' + fmtMoney(terms.bonus) : '') + (terms.opt ? ', 옵션 ' + fmtMoney(terms.opt) : '') + '.', faKeepFanReact(total), true);
       M.result = { kind: 'signed', text: p.name + ' 재계약 완료: ' + fmtMoney(terms.sal) + ' · ' + terms.yrs + '년.' };
       M.stage = 'done'; M.resolved = 'accepted';
       sanitizeUserTeam();
