@@ -565,6 +565,7 @@ function loadAll() {
   try { if (typeof migrateHomageValuePatch === 'function') migrateHomageValuePatch(); } catch (e8) {}
   try { if (typeof migrateFaPriceUpdate === 'function') migrateFaPriceUpdate(); } catch (e9) {}
   try { if (typeof migrateNewsReact === 'function') migrateNewsReact(); } catch (e10) {}
+  try { if (typeof migrateOffseasonTeamReassign === 'function') migrateOffseasonTeamReassign(); } catch (e11) {}
   try { if (typeof capForeignScoutPools === 'function') capForeignScoutPools(); } catch (e4) {}
   /* 코치로 이미 전직한 선수(fromPlayer)가 선수단에 살아있으면 은퇴 정리 */
   try {
@@ -4879,14 +4880,28 @@ function assignFaGrade(p) {
   p.faRankTeam = rk.team; p.faRankLeague = rk.league; p.faRankTeamN = rk.teamN; p.faRankBasis = rk.basis;
   return g;
 }
+/* FA 등급 표시용 조회 — 계약을 마친 순간 p.faGrade 는 비워지므로(finalizeSignPlayer·aiCompleteFA 등),
+   그 전에 p.lastFaGrade 에 남겨 둔 당해 등급을 이어서 보여 준다.
+   lastFaGrade 가 없는 구세이브는 faCount·firstFaGrade(첫 FA 등급)로 당해 등급을 복원한다. */
+function faGradeOf(p) {
+  if (!p) return '';
+  if (p.faGrade) return p.faGrade;
+  if (p.lastFaGrade) return p.lastFaGrade;
+  var n = p.faCount || 0;
+  if (n >= 3) return 'C';
+  if (n === 2) return p.firstFaGrade === 'C' ? 'C' : 'B';
+  if (n === 1) return p.firstFaGrade || '';
+  return '';
+}
 function faGradeReason(p) {
   if ((p.faCount || 0) >= 3) return '세 번째 이상 FA → 150% 현금 보상만';
   if ((p.faCount || 0) === 2) return p.firstFaGrade === 'C' ? '두 번째 FA(첫 FA C등급) → C등급 적용' : '두 번째 FA → B등급 기준 적용';
   if ((p.age || 0) >= 35) return '만 35세 이상 신규 FA → 150% 현금 보상만';
+  var fgR = faGradeOf(p) || 'C';
   if (p.faRankLeague != null && p.faRankTeam != null) {
-    return '구단 내 ' + p.faRankTeam + '위·리그 ' + p.faRankLeague + '위(최근 3년 연봉 평균 ' + fmtMoney(p.faRankBasis) + ') → ' + p.faGrade + '등급';
+    return '구단 내 ' + p.faRankTeam + '위·리그 ' + p.faRankLeague + '위(최근 3년 연봉 평균 ' + fmtMoney(p.faRankBasis) + ') → ' + fgR + '등급';
   }
-  return '최근 3년 연봉 순위 기준 ' + p.faGrade + '등급';
+  return '최근 3년 연봉 순위 기준 ' + fgR + '등급';
 }
 function faRuleText(grade) {
   var r = FA_COMP[grade];
@@ -5564,6 +5579,94 @@ function migrateFaPriceUpdate() {
   }
   S.league.faPriceVer = 2;
 }
+/* 기존 세이브 호환(1회) — 경질 후 타 구단 단장으로 옮겼는데 S.off.neg 가 이전 구단 선수 그대로 남은 세이브를
+   현재 userTeam 기준으로 재정렬한다 (reassignOffseasonToTeam 생기기 전에 이적한 저장분).
+   · 진행 상태(fa.signed·fa.extSigned·fa.userSigned·faLog·예산 조정 cashAdj 등)는 건드리지 않는다.
+   · 이전 구단의 미체결 협상 대상은 reassignOffseasonToTeam 과 같은 규칙으로 AI 구단처럼 처리한다
+     (보류선수 → AI 연봉 재계약 / 외국인(awards·fa 단계) → 60% 재계약·40% 퇴단 / FA → 시장 FA로 잔류).
+   · 현재 구단의 FA(시장 풀)·외국인·보류선수 협상 대상을 다시 채운다 — 단계별 범위는 reassignOffseasonToTeam 과 동일. */
+function migrateOffseasonTeamReassign() {
+  if (typeof S === 'undefined' || !S.league || !S.off || !S.off.neg) return false;
+  var lg = S.league, off = S.off;
+  if (!lg.userTeam) return false;
+  var ph = lg.phase;
+  if (!(ph === 'awards' || ph === 'fa' || ph === 'fa_close' || ph === 'resign' || ph === 'draft2')) return false;
+  if (lg.offReassignVer >= 1) return false;
+  var tid = lg.userTeam;
+  /* 경질·이적으로 구단이 바뀐 이력(gmHistory: from → to)이 있어야 한다 —
+     일반 세이브에서 FA로 타 구단에 간 우리 선수의 잔재 엔트리와 구분하기 위해서다. */
+  var oldTid = null;
+  if (lg.gmHistory && lg.gmHistory.length) {
+    for (var h = lg.gmHistory.length - 1; h >= 0; h--) { if (lg.gmHistory[h] && lg.gmHistory[h].to === tid) { oldTid = lg.gmHistory[h].from; break; } }
+  }
+  if (!oldTid) return false;
+  var stale = false;
+  for (var i = 0; i < off.neg.length; i++) { var q = P.get(off.neg[i].pid); if (q && q.team === oldTid) { stale = true; break; } }
+  if (!stale) return false;
+  lg.offReassignVer = 1;
+  var fa = off.fa;
+  var signed = (fa && fa.signed) || {};
+  var keep = [];
+  function keepAdd(pid, kind) {
+    for (var k = 0; k < keep.length; k++) if (keep[k].pid === pid) return;
+    keep.push({ pid: pid, kind: kind });
+  }
+  /* 1) 이전 구단 잔재 정리 */
+  for (var j = 0; j < off.neg.length; j++) {
+    var n = off.neg[j]; var p = P.get(n.pid); if (!p) continue;
+    if (p.team === tid) { keepAdd(n.pid, n.kind); continue; }
+    if (signed[n.pid]) continue;
+    if (oldTid && p.team !== oldTid) continue; /* 이적·트레이드로 다른 구단에 간 선수의 잔재 엔트리 */
+    if (n.kind === 'resign' && (p.yrs || 0) <= 0) {
+      var prevS = Math.max(0.3, p.sal || 0.3);
+      var hadRecAi = (p.pos === 'P') ? !!(S.season && S.season.pit && S.season.pit[p.id] && S.season.pit[p.id].outs > 0) : !!(S.season && S.season.bat && S.season.bat[p.id] && S.season.bat[p.id].pa > 0);
+      var pmAi = hadRecAi ? clamp(perfSalaryMult(p), 0.78, 1.8) : 0.98;
+      var aiS = prevS * pmAi;
+      if (typeof kboNameScore === 'function' && kboNameScore(p) >= 2.5) aiS = Math.max(aiS, expectedSalary(p) * 0.72);
+      p.sal = round1(clamp(aiS, 0.3, Math.max(3.0, prevS * 2.2)));
+      p.yrs = 1; p.cbtAmt = p.sal; p.bonus = 0; p.opt = 0; p.multiTerm = false;
+    } else if (n.kind === 'foreign' && (ph === 'awards' || ph === 'fa')) {
+      if (R() < 0.6) { p.sal = round1(clamp(p.sal * (0.9 + R() * 0.2), 3, 22)); p.yrs = 1; p.cbtAmt = p.sal; }
+      else leaveTeam(p);
+    }
+    /* kind 'fa' 는 faPool 에 시장 FA로 남는다 */
+  }
+  /* 2) 현재 구단의 협상 대상 — reassignOffseasonToTeam 과 같은 단계별 범위
+     (단, FA 시장 마감(fa_close) 중에 구단이 바뀜 구세이브도 외국인 재계약 대상은 채워 준다) */
+  if (ph === 'awards' || ph === 'fa' || ph === 'fa_close') {
+    (off.faPool || []).forEach(function (pid) {
+      var p = P.get(pid); if (!p || p.team !== tid || p.foreign) return;
+      if (signed[pid]) return;
+      keepAdd(pid, 'fa');
+    });
+    S.players.forEach(function (p) {
+      if (p.team !== tid || !p.foreign || p.foster || !isActive(p)) return;
+      keepAdd(p.id, 'foreign');
+    });
+  } else if (ph === 'resign') {
+    S.players.forEach(function (p) {
+      if (p.team !== tid || p.foreign || p.foster || !isActive(p)) return;
+      if (((p.faLeft || 0) <= 0) || !!p.faContract) return;
+      if ((p.yrs || 0) <= 0) keepAdd(p.id, 'resign');
+    });
+  }
+  off.neg = keep;
+  if (ph === 'draft2' && off.draft2 && off.draft2.stage === 'protect') {
+    try {
+      off.draft2.userElig = sdEligible(tid).map(function (p) { return p.id; });
+      off.draft2.userSel = sdRecommend(tid);
+    } catch (eD2) {}
+  }
+  if (off.posting && off.posting.requests) {
+    try {
+      var hasOut = false;
+      (off.posting.requests || []).forEach(function (id) { var pp = P.get(id); if (!pp || pp.team !== tid) hasOut = true; });
+      if (hasOut) off.posting.requests = postingEligibleList(tid).map(function (pp) { return pp.id; });
+    } catch (eP) {}
+  }
+  try { persist('league', 'off', 'players', 'news', 'team'); } catch (e2) {}
+  return true;
+}
 /* 시상식(골든글러브) 종료 후 — FA·재계약 협상 시장 개장 (awards → fa) */
 function startFASeason() {
   if (S.league.phase !== 'awards' || !S.off) return false;
@@ -5632,6 +5735,7 @@ function finalizeSignPlayer(p, tid, terms) {
   else {
     p.lvl = (lvl1CountActive(tid) < entryLimit() && ovr(p) >= 56) ? 1 : 2;
   }
+  if (p.faGrade) p.lastFaGrade = p.faGrade;
   p.faGrade = null; p.faGradeYear = null;
   p.faReentry = 0; p.faAskCut = 1;
   p.yrs = Math.max(1, p.yrs);
@@ -5660,7 +5764,7 @@ function completeUserSignFA(faPid, terms, comp) {
   var maxTotal = round1(terms.sal * (terms.yrs + oy) + (terms.bonus || 0) + (terms.opt || 0) * (terms.yrs + oy));
   var termLbl = contractTermLabel(terms.yrs, oy);
   var head = '[오피셜] ' + p.name + ', ' + teamFullName(userTid) + (fromTeam !== userTid ? ' 이적' : ' 잔류') + '… ' + termLbl + ' ' + fmtMoney(oy > 0 ? maxTotal : guarTotal) + ' 계약';
-  var body = (fromTeam !== userTid ? fromName + '에서 FA로 풀린 ' : 'FA 자격을 얻은 ') + p.name + '(' + (POS_SHORT[p.pos] || p.pos) + ', ' + p.age + '세, ' + (p.faGrade || '') + '등급)이(가) ' + teamFullName(userTid) + '과(와) ' + termLbl + (oy > 0 ? ' 최대 ' + fmtMoney(maxTotal) + '(보장 ' + fmtMoney(guarTotal) + ')' : ' 총액 ' + fmtMoney(guarTotal)) + '에 사인했다. 연봉 ' + fmtMoney(terms.sal) + (terms.bonus ? ' + 계약금 ' + fmtMoney(terms.bonus) : '') + (terms.opt ? ' + 연간 옵션 ' + fmtMoney(terms.opt) : '') + '. ';
+  var body = (fromTeam !== userTid ? fromName + '에서 FA로 풀린 ' : 'FA 자격을 얻은 ') + p.name + '(' + (POS_SHORT[p.pos] || p.pos) + ', ' + p.age + '세, ' + (faGradeOf(p) || 'C') + '등급)이(가) ' + teamFullName(userTid) + '과(와) ' + termLbl + (oy > 0 ? ' 최대 ' + fmtMoney(maxTotal) + '(보장 ' + fmtMoney(guarTotal) + ')' : ' 총액 ' + fmtMoney(guarTotal)) + '에 사인했다. 연봉 ' + fmtMoney(terms.sal) + (terms.bonus ? ' + 계약금 ' + fmtMoney(terms.bonus) : '') + (terms.opt ? ' + 연간 옵션 ' + fmtMoney(terms.opt) : '') + '. ';
   if (comp.cash) body += (comp.takenPid ? '보상선수로 ' + takenName + '이(가) ' + fromName + '으로 이적했고, ' : '보상선수 없이 ') + '보상금 ' + fmtMoney(comp.cash) + '이 다음 시즌 예산에서 차감된다. ';
   if (terms.role) body += '구단은 ' + terms.role + '을(를) 약속했다.';
   addArt('fa', '[오피셜]', head, body, (fromTeam === userTid ? faKeepFanReact(guarTotal) : faSignFanReact(p, guarTotal)), true);
@@ -5826,6 +5930,7 @@ function resolveUnsignedFA(p, ask) {
     }
     var sal2 = round1(Math.max(0.3, prev * 0.7));
     p.sal = sal2; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = sal2; p.multiTerm = false;
+    if (p.faGrade) p.lastFaGrade = p.faGrade;
     p.faLeft = 2; p.faContract = false; p.faGrade = null; p.faGradeYear = null;
     if (S.off) S.off.faLog.push({ kind: 'stay', pid: p.id, text: p.name + ' FA 재수 종료 — ' + fromName + ' 1년 ' + fmtMoney(sal2) + ' 잔류' });
     addArt('fa', '[잔류]', p.name + ', ' + fromName + '과 1년 ' + fmtMoney(sal2) + ' 재계약… FA 재수 마감',
@@ -5834,7 +5939,7 @@ function resolveUnsignedFA(p, ask) {
   }
   var sal1 = round1(Math.max(0.3, Math.min(prev * 0.85, askSal * 0.8)));
   p.sal = sal1; p.yrs = 1; p.bonus = 0; p.opt = 0; p.cbtAmt = sal1; p.multiTerm = false;
-  p.faLeft = 0; p.faContract = true; p.faGrade = null; p.faGradeYear = null;
+  p.faLeft = 0; p.faContract = true; if (p.faGrade) p.lastFaGrade = p.faGrade; p.faGrade = null; p.faGradeYear = null;
   if (S.off) S.off.faLog.push({ kind: 'stay', pid: p.id, text: p.name + ' 잔류 (FA 미계약 → 연봉조정 ' + fmtMoney(sal1) + ' · 내년 요구 ' + Math.round(p.faAskCut * 100) + '%)' });
   addArt('fa', '[잔류]', p.name + ', ' + fromName + '과 1년 ' + fmtMoney(sal1) + ' 재계약… 내년 FA 재수',
     fromName + '이(가) 시장에서 계약하지 못한 ' + p.name + '과 1년 ' + fmtMoney(sal1) + '에 재계약했다. 다음 겨울 FA에 다시 나오면 요구 연봉이 25% 낮아진다.', faFanReact('reentry'));
@@ -5924,6 +6029,7 @@ function aiCompleteFA(pid, toTid, ask, cashToUser) {
   var yrs = ask.yrs, sal = ask.sal;
   p.team = toTid; p.sal = sal; p.yrs = yrs; p.bonus = 0; p.opt = 0; p.cbtAmt = sal; p.prevSal = sal;
   if (fromTeam !== toTid) p.tenure = 0;
+  if (p.faGrade) p.lastFaGrade = p.faGrade;
   p.faGrade = null; p.faGradeYear = null;
   p.faReentry = 0; p.faAskCut = 1;
   p.faLeft = 0; p.faContract = true;
@@ -7907,6 +8013,7 @@ function importSave(text) {
     try { if (typeof migrateHomageValuePatch === 'function') migrateHomageValuePatch(); } catch (e8) { }
     try { if (typeof migrateFaPriceUpdate === 'function') migrateFaPriceUpdate(); } catch (e9) { }
     try { if (typeof migrateNewsReact === 'function') migrateNewsReact(); } catch (e10) { }
+    try { if (typeof migrateOffseasonTeamReassign === 'function') migrateOffseasonTeamReassign(); } catch (e11) { }
     try { ensureAllCoaches(); } catch (e1) { }
     sanitizeUserTeam();
     persist();
@@ -8810,7 +8917,7 @@ function meetAcceptNeg() {
       if (S.off.negDone) S.off.negDone[p.id] = true;
       var total = round1(terms.sal * terms.yrs + terms.bonus);
       addArt('fa', '[오피셜]', p.name + ', ' + teamFullName(userTid) + ' 잔류… ' + terms.yrs + '년 총액 ' + fmtMoney(total) + ' 계약',
-        'FA ' + p.name + '(' + (p.faGrade || '') + '등급)이(가) ' + teamFullName(userTid) + '에 남는다. 연봉 ' + fmtMoney(terms.sal) + (terms.bonus ? ', 계약금 ' + fmtMoney(terms.bonus) : '') + (terms.opt ? ', 옵션 ' + fmtMoney(terms.opt) : '') + '.', faKeepFanReact(total), true);
+        'FA ' + p.name + '(' + (faGradeOf(p) || 'C') + '등급)이(가) ' + teamFullName(userTid) + '에 남는다. 연봉 ' + fmtMoney(terms.sal) + (terms.bonus ? ', 계약금 ' + fmtMoney(terms.bonus) : '') + (terms.opt ? ', 옵션 ' + fmtMoney(terms.opt) : '') + '.', faKeepFanReact(total), true);
       M.result = { kind: 'signed', text: p.name + ' 재계약 완료: ' + fmtMoney(terms.sal) + ' · ' + terms.yrs + '년.' };
       M.stage = 'done'; M.resolved = 'accepted';
       sanitizeUserTeam();
@@ -10529,8 +10636,11 @@ function renderOpsOff() {
     neg.forEach(function (n) {
       var p = P.get(n.pid); if (!p) return;
       var isDone = done[n.pid] || (fa.signed && fa.signed[n.pid]) || (S.off.faLog || []).some(function (l) { return l.pid === n.pid && (l.kind === 'adjust' || l.kind === 'stay' || l.kind === 'user'); });
-      var kindTag = n.kind === 'fa' ? '<span class="tag amber">FA ' + (p.faGrade || '') + '등급</span>' : n.kind === 'foreign' ? '<span class="tag amber">' + (p.asia ? '아시아 재계약' : '외인 재계약') + '</span>' : '<span class="tag ghost">재계약(연봉조정 대상)</span>';
-      var extra = n.kind === 'fa' ? '<div class="tiny mt4">' + esc(faGradeReason(p)) + ' → ' + esc(faRuleText(p.faGrade)) + ' · 전년도 연봉 ' + fmtMoney(p.prevSal) + '</div>' : '';
+      var fg = n.kind === 'fa' ? (faGradeOf(p) || '') : '';
+      var kindTag = n.kind === 'fa' ? '<span class="tag amber">FA' + (fg ? ' ' + fg + '등급' : '') + '</span>' : n.kind === 'foreign' ? '<span class="tag amber">' + (p.asia ? '아시아 재계약' : '외인 재계약') + '</span>' : '<span class="tag ghost">재계약(연봉조정 대상)</span>';
+      var reasonTxt = n.kind === 'fa' ? faGradeReason(p) : '';
+      var ruleTxt = (n.kind === 'fa' && fg) ? faRuleText(fg) : '';
+      var extra = n.kind === 'fa' ? '<div class="tiny mt4">' + esc(reasonTxt) + (ruleTxt && reasonTxt.indexOf('보상만') < 0 ? ' → ' + esc(ruleTxt) : '') + ' · 전년도 연봉 ' + fmtMoney(p.prevSal) + '</div>' : '';
       html += '<div class="prow"><span class="pbadge" style="width:34px;height:34px;font-size:12px">' + esc(POS_SHORT[p.pos] || p.pos) + '</span>' +
         '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + ' ' + kindTag + '</div><div class="pmeta">' + p.age + '세 · 종합 ' + ovr(p) + ' · 성향 ' + PERS_LABEL[p.pers] + '</div>' + extra + '</div>' +
         (isDone ? (n.kind === 'fa' && p.team === tid ? '<button type="button" class="btn sm" data-a="sntSellOpen" data-pid="' + p.id + '">S&amp;T 매각</button>' : '<span class="tag green">완료</span>') : '<button type="button" class="btn sm key" data-a="negMeet" data-pid="' + p.id + '" data-kind="' + n.kind + '">면담</button>') + '</div>';
@@ -10544,7 +10654,7 @@ function renderOpsOff() {
     ext.forEach(function (pid) {
       var p = P.get(pid); var ask = userFAAsk(pid);
       html += '<div class="prow"><span class="pbadge" style="width:34px;height:34px;font-size:12px">' + esc(POS_SHORT[p.pos] || p.pos) + '</span>' +
-        '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + ' <span class="tag amber">' + p.faGrade + '등급</span>' + (p.foreign ? ' <span class="tag ghost">' + (p.asia ? '아시아' : '외인') + '</span>' : '') + '</div>' +
+        '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + ' <span class="tag amber">' + (faGradeOf(p) || 'C') + '등급</span>' + (p.foreign ? ' <span class="tag ghost">' + (p.asia ? '아시아' : '외인') + '</span>' : '') + '</div>' +
         '<div class="pmeta">' + p.age + '세 · ' + (POS_LABEL[p.pos] || '') + ' · 종합 ' + ovr(p) + ' · ' + esc(teamShort(p.team)) + ' · 요구 ' + fmtMoney(ask.sal) + ' × ' + ask.yrs + '년' + (ask.bonus ? ' + 계약금 ' + fmtMoney(ask.bonus) : '') + '</div></div>' +
         '<div class="flex g4"><button type="button" class="btn sm" data-a="negMeet" data-pid="' + p.id + '" data-kind="snt"' + (lg.phase !== 'fa' ? ' disabled' : '') + '>S&amp;T</button><button type="button" class="btn sm key" data-a="negMeet" data-pid="' + p.id + '" data-kind="fa"' + (lg.phase !== 'fa' ? ' disabled' : '') + '>협상</button></div></div>';
     });
@@ -10717,7 +10827,7 @@ function modalPlayer(m) {
     : (p.yrs + '년 계약' + (faSvcStr ? ' · ' + faSvcStr : '') + svcDaysStr);
   var postElig = mine && isActive(p) && postingEligible(p);
   var postOff = postElig ? postingOfferFor(p) : null;
-  body += '<div class="sec-title">계약 · 등록 정보</div><div class="fill"><div class="small">연봉 <b>' + fmtMoney(p.sal) + '</b> · ' + ctMain + (p.bonus ? ' · 계약금 ' + fmtMoney(p.bonus) : '') + (p.opt ? ' · 연간 옵션 ' + fmtMoney(p.opt) : '') + '<br>경쟁균형세 반영액 <b>' + fmtMoney(cbtAmtOf(p)) + '</b> · 이 구단 재직 <b>' + (p.tenure || 0) + '시즌</b>' + (p.faCount ? ' · FA ' + p.faCount + '회' + (p.faGrade ? ' (당해 ' + p.faGrade + '등급)' : '') : '') + '</div>' +
+  body += '<div class="sec-title">계약 · 등록 정보</div><div class="fill"><div class="small">연봉 <b>' + fmtMoney(p.sal) + '</b> · ' + ctMain + (p.bonus ? ' · 계약금 ' + fmtMoney(p.bonus) : '') + (p.opt ? ' · 연간 옵션 ' + fmtMoney(p.opt) : '') + '<br>경쟁균형세 반영액 <b>' + fmtMoney(cbtAmtOf(p)) + '</b> · 이 구단 재직 <b>' + (p.tenure || 0) + '시즌</b>' + (p.faCount ? ' · FA ' + p.faCount + '회' + (faGradeOf(p) ? ' (당해 ' + faGradeOf(p) + '등급)' : '') : '') + '</div>' +
     '<div class="tiny mt4">군 복무: ' + (MIL_LABEL[p.mil] || '-') + (isServing(p) ? ' (복무 ' + p.milLeft + '시즌 남음 · 68명 정원·경쟁균형세·FA 보호명단 제외)' : p.mil === 'none' ? ' — 만 19~27세, 군입대 면담 가능' : '') + '</div>' +
     ((!p.foreign && !p.foster && (p.faLeft || 0) > 0) ? '<div class="tiny mt4">FA 서비스타임 — 1군 등록 ' + regD + '/145일' + (p.lvl === 2 ? ' (2군 등록 중: 등록일수 미적산)' : '') + ' · 145일 이상 등록 시 그 시즌 1년 인정(초과분 소멸), 145일 미만이면 다음 시즌으로 합산 이월</div>' : '') +
     (p.foster ? '<div class="tiny mt4 text-red">육성선수 — 구단 보유 정원 68명 계산에서 제외·FA 보상선수 대상 제외. ' + (fosterRegOpen() ? '[정식선수 등록] 후 1군 콜업이 가능합니다.' : FOSTER_REG_NOTICE + '합니다. (정규시즌 ' + FOSTER_REG_ROUND + '경기 이후 개방)') + '</div>' : '') +
@@ -12778,7 +12888,8 @@ if (typeof globalThis !== 'undefined') {
     registerFosterPlayer: registerFosterPlayer, aiFosterPromotions: aiFosterPromotions, fosterRegOpen: fosterRegOpen,
     fosterCount: fosterCount, isFoster: isFoster, FOSTER_REG_ROUND: FOSTER_REG_ROUND, FOSTER_REG_NOTICE: FOSTER_REG_NOTICE,
     cbtInfo: cbtInfo, cbtDetail: cbtDetail, cbtCapFor: cbtCapFor, cbtFloorFor: cbtFloorFor, faSignLimit: faSignLimit,
-    faGradeReason: faGradeReason, faRuleText: faRuleText, FA_COMP: FA_COMP,
+    faGradeReason: faGradeReason, faRuleText: faRuleText, FA_COMP: FA_COMP, faGradeOf: faGradeOf,
+    migrateOffseasonTeamReassign: migrateOffseasonTeamReassign,
     faDemand: faDemand, faAskFor: faAskFor, assignFaGrade: assignFaGrade, faSalaryBasis: faSalaryBasis,
     computeFaSalaryRanks: computeFaSalaryRanks, faSalaryRankOf: faSalaryRankOf,
     initSalaryHist: initSalaryHist,
