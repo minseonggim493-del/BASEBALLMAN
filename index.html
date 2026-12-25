@@ -569,6 +569,8 @@ function loadAll() {
   if (S.league.gmStatus === undefined) S.league.gmStatus = null;
   if (!S.league.gmHistory) S.league.gmHistory = [];
   if (!S.league.draft2Rule) S.league.draft2Rule = 'annual';
+  /* 국가대표팀·국제대회 상태 (구세이브 호환) */
+  if (!S.league.intl) { try { S.league.intl = intlDefaultState(S.league.year); } catch (eIntl) { S.league.intl = { ver: 1, tour: null, pending: null, pauseSim: false, nt: null, history: [], declined: {}, done: {}, result: null, rosterSel: [], rosterFilter: 'top' }; } }
   S.players = storeGet(LS.players) || [];
   S.season = storeGet(LS.season) || { bat: {}, pit: {} };
   S.teamCfg = storeGet(LS.team) || {};
@@ -3477,7 +3479,21 @@ var FAN_LINES = {
   /* ── 명예의 전당·영구결번 ── */
   hall_number: ['그 번호는 영원히 저 선수 거지', '추억 하나 보물창고로 박제됐다', '다음에 같은 번호는 못 보겠네', '레전드의 예우다'],
   hall_hof: ['야구의 역사에 이름을 남겼다', '이 선수 은퇴한다니 세월 빠르다', '명예의 전당 헌액 당연한 레전드', '직관으로 봤던 게 자랑거리 된다'],
-  hall_cand: ['당연히 영구결번 가야지', '결정해라 단장님', '저 번호는 영원히 간직해야지']
+  hall_cand: ['당연히 영구결번 가야지', '결정해라 단장님', '저 번호는 영원히 간직해야지'],
+
+  /* ── 국제대회 · 국가대표팀 (국대 감독 오퍼 · 엔트리 · 대회 결과 · 병역 특례) ── */
+  intl_offer: ['우리 단장이 국가대표 감독이라니 영광이다', '구단 일도 바쁠 텐데 겸임 괜찮겠어?', '국가대표팀까지 맡다니 인정받은 거지', '수락할지 거절할지 궁금하네'],
+  intl_mgr_hire: ['우리 단장이 태극마크를 달다니 자랑스럽다', '국가대표팀 감독이라니 대단하네', '국대 지휘봉 잡은 만큼 좋은 성적 내자', '우리 구단 이름을 세계에 알려라'],
+  intl_mgr_decline: ['구단에 집중하겠다는 거네', '국대 감독은 부담스러웠나 보다', '우리 구단이 먼저지', '고사 이유가 납득은 간다'],
+  intl_mgr_retain: ['연임이네, 성적 내면 당연한 거지', '국대 감독은 계속 우리 단장이 맡는구나', '이 정도 성적이면 재계약은 당연하지', '다음 대회도 기대해 볼 만하다'],
+  intl_mgr_out: ['성적 부진이면 어쩔 수 없지', '국대 감독 교체는 아쉽지만 다음 기회에', '책임지는 모습은 보여줬네', '구단 일에만 집중하자'],
+  intl_callup: ['우리 선수가 태극마크 달았네', '대표팀 차출이라니 자랑스럽다', '부상 없이 잘 다녀오자', '우리 구단 선수 몇 명이나 뽑혔어?'],
+  intl_roster: ['대표팀 엔트리 발표됐네', '엔트리에 우리 선수 몇 명 들어갔나', '태극마크 다는 선수들 축하한다', '엔트리 구성 괜찮은데?'],
+  intl_gold: ['금메달이다!! 대한민국 최고', '태극전사들 수고했다', '국대 감독 시켜준 보람 있다', '금메달 소식에 잠이 확 깨네'],
+  intl_medal: ['메달 확보! 수고 많았다', '메달이라도 값지다', '국제무대에서 메달 따낸 것만으로 대단하다', '다음 대회엔 금메달 가자'],
+  intl_top4: ['4강까지 갔으면 잘 싸웠지', '메달 놓친 게 아쉽네', '다음 대회를 기약하자', '아쉽게 4위에 머물렀네'],
+  intl_group_out: ['조별리그 탈락이라니 충격이다', '국제대회는 역시 만만치 않네', '이번 대회는 아쉬움만 남았네', '반성하고 다음 대회 준비하자'],
+  intl_exempt: ['병역 특례 축하한다', '이제 군 걱정 없이 야구만 하자', '특례 덕분에 구단 전력도 지켰다', '태극마크 달고 병역까지 해결했네']
 };
 function pickComments(arr, cnt) {
   var pool = (arr || []).slice();
@@ -3606,6 +3622,19 @@ function mgrHireFanReact(type, hadInterim) {
   if (tk) pool = pool.concat(FAN_LINES[tk]);
   return pickComments(pool, 2);
 }
+/* 국제대회·국가대표팀 댓글 — 기사 맥락별 풀 */
+function intlOfferFanReact() { return pickComments(FAN_LINES.intl_offer, 2); }
+function intlMgrHireFanReact() { return pickComments(FAN_LINES.intl_mgr_hire, 2); }
+function intlDeclineFanReact() { return pickComments(FAN_LINES.intl_mgr_decline, 2); }
+function intlRetainFanReact() { return pickComments(FAN_LINES.intl_mgr_retain, 2); }
+function intlOutFanReact() { return pickComments(FAN_LINES.intl_mgr_out, 2); }
+function intlCallupFanReact() { return pickComments(FAN_LINES.intl_callup, 2); }
+function intlRosterFanReact() { return pickComments(FAN_LINES.intl_roster, 2); }
+function intlResultFanReact(outcome) {
+  var k = outcome === '우승' ? 'intl_gold' : (outcome === '준우승' || outcome === '3위') ? 'intl_medal' : outcome === '4위' ? 'intl_top4' : 'intl_group_out';
+  return pickComments(FAN_LINES[k], outcome === '우승' ? 3 : 2);
+}
+function intlExemptFanReact() { return pickComments(FAN_LINES.intl_exempt, 2); }
 /* ── 저장된 옛 뉴스 댓글 갱신 — 맥락 일치 댓글 개편 이전 세이브의 뉴스까지 새 풀로 다시 뽑는다 ── */
 function parseEokTxt(num, unit) {
   var v = parseFloat(String(num || '').replace(/,/g, '')) || 0;
@@ -3762,6 +3791,28 @@ function newsReactFor(a) {
     if (tag === '[영구결번]') return fanReact('hall_number');
     if (tag === '[명예의 전당]') return fanReact('hall_hof');
     if (tag === '[영구결번 후보]') return fanReact('hall_cand');
+    return null;
+  }
+  if (t === 'intl') {
+    if (tag === '[병역특례]') return intlExemptFanReact();
+    if (tag === '[국대]') {
+      if (head.indexOf('감독 취임') >= 0) return intlMgrHireFanReact();
+      if (head.indexOf('감독직 고사') >= 0) return intlDeclineFanReact();
+      if (head.indexOf('감독 제의') >= 0) return intlOfferFanReact();
+      if (head.indexOf('연임 재계약') >= 0 || head.indexOf('감독직 유지') >= 0) return intlRetainFanReact();
+      if (head.indexOf('감독 교체') >= 0) return intlOutFanReact();
+      if (head.indexOf('대표팀 명단') >= 0) return intlCallupFanReact();
+      if (head.indexOf('엔트리') >= 0) return intlRosterFanReact();
+      return null;
+    }
+    if (tag === '[아시안게임]' || tag === '[올림픽]' || tag === '[프리미어12]' || tag === '[WBC]') {
+      if (head.indexOf('금메달') >= 0) return intlResultFanReact('우승');
+      if (head.indexOf('은메달') >= 0) return intlResultFanReact('준우승');
+      if (head.indexOf('동메달') >= 0) return intlResultFanReact('3위');
+      if (head.indexOf('4위') >= 0) return intlResultFanReact('4위');
+      if (head.indexOf('조별리그 탈락') >= 0) return intlResultFanReact('조별리그 탈락');
+      return null;
+    }
     return null;
   }
   return null;
@@ -4079,6 +4130,7 @@ function simulateCurrentRoundFast() {
 function simulateRounds(n) {
   var out = [];
   for (var i = 0; i < n; i++) {
+    if (S.league.intl && S.league.intl.pauseSim) break;
     if (S.league.phase !== 'regular' || S.league.round >= 144) break;
     var res = simulateCurrentRoundFast();
     if (!res) break;
@@ -4335,6 +4387,7 @@ function onRoundAdvanced(n) {
   if (r % 24 === 0 && r < 144) genRumorNews();
   if (r % 12 === 0) updateBoardMood();
   userNarrativeNews(r);
+  try { intlOnRound(r); } catch (eIntl) {}
   /* 정규시즌 중(9월 중순 · 128경기 무렵) 신인 드래프트 개최 → 완료 후 정규시즌 재개 */
   if (r >= DRAFT_TRIGGER_ROUND && r < 144 && S.league.phase === 'regular') {
     if (startDraft()) return;
@@ -4788,7 +4841,8 @@ function startNewGame(teamId, mode, bgId) {
     mgrInterview: null, poChampSeen: false, mgrHomageVer: (typeof HOMAGE_MGR_VER === 'number' ? HOMAGE_MGR_VER : 1),
     gmBg: bgId || 'data', gmTraits: { biz: 0, care: 0, bold: 0 }, rpLastRound: 0, rpDone: [],
     hof: [], retiredNums: [], retiredCands: [], gmStatus: null, gmHistory: [],
-    draft2Rule: 'annual', lastDraft2: null, postingVer: 1, postingLog: []
+    draft2Rule: 'annual', lastDraft2: null, postingVer: 1, postingLog: [],
+    intl: intlDefaultState(2026)
   };
   S.league.rec = newRec();
   teams.forEach(function (t) {
@@ -5088,6 +5142,7 @@ function onSeasonEnded() {
     }
   }
   S.league.phase = 'awards';
+  try { intlOnSeasonEnded(); } catch (eIntlEnd) {}
   persist();
 }
 function leaveTeam(p) { p.team = null; p.lvl = 2; }
@@ -6393,6 +6448,7 @@ function openNextSeason() {
     '스프링캠프를 마치고 ' + lg.year + ' 시즌이 막을 올린다. ' + userTeamName() + '의 시즌 연봉 예산은 ' + fmtMoney(summary.budget) + ', 모기업 목표는 ' + goalLabel(utGoalN) + '이다. 구단 신임도 ' + Math.round(teamById(userTid).groupTrust || 58) + ' · 팬 여론 ' + Math.round(teamById(userTid).fanMood || 60) + '.', openingFanReact(), true);
   addArt('league', '[구단]', '모기업, ' + userTeamName() + ' ' + lg.year + '시즌 목표 "' + goalLabel(utGoalN) + '" 제시',
     '모기업이 ' + userTeamName() + '에 ' + lg.year + '시즌 목표를 ' + goalLabel(utGoalN) + '(으)로 제시했다. 지난 시즌 성적·전력 변화를 반영한 현실적인 목표다. 목표 미달이 거듭되면 구단 신임도가 떨어지고 단장 교체까지 이어질 수 있다.', goalFanReact(utGoalN), true);
+  try { intlOnSeasonStart(); } catch (eIntlStart) {}
   persist();
   summary.cbt = cbtInfo(userTid);
   return summary;
@@ -8533,6 +8589,755 @@ function retireHonorOnly(p) {
 }
 
 /* =========================================================================
+   국가대표팀 — 국제대회 캘린더 · 국대 감독 오퍼 · 대표팀 엔트리 선발
+              · 대회 진행(조별리그 → 4강 → 결승/3·4위전) · 병역 특례
+   · WBC        : 3년 주기, 3월 개막 시점 (2029, 2032, 2035 …) — 병역 특례 없음
+   · 아시안게임 : 4년 주기, 9월 정규시즌 후반 (2026, 2030, 2034 …) — 금메달 시 미필 전원 병역 특례
+                  만 24세 이하 중심 + 와일드카드(만 25세 이상) 최대 3명
+   · 프리미어12 : 4년 주기, 11월 시즌 종료 직후 (2027, 2031, 2035 …) — 병역 특례 없음
+   · 올림픽     : 4년 주기, 8월 정규시즌 중 (2028, 2032, 2036 …) — 동메달 이상 시 미필 전원 병역 특례
+   ========================================================================= */
+
+var INTL_ORDER = ['wbc', 'ol', 'ag', 'p12'];
+var INTL_TOURS = {
+  wbc: {
+    id: 'wbc', name: 'WBC', full: '월드 베이스볼 클래식', tag: '[WBC]', month: 3, from: 2029, cycle: 3,
+    size: 26, minP: 11, minC: 2, minIF: 5, minOF: 4, quota: { P: 12, C: 2, IF: 7, OF: 4, DH: 1 },
+    agAge: false, wild: 0, exempt: 'none', kind: 'seasonStart'
+  },
+  ag: {
+    id: 'ag', name: '아시안게임', full: '아시안게임', tag: '[아시안게임]', month: 9, from: 2026, cycle: 4,
+    size: 24, minP: 10, minC: 2, minIF: 4, minOF: 4, quota: { P: 11, C: 2, IF: 6, OF: 4, DH: 1 },
+    agAge: true, wild: 3, youngQuota: { P: 10, C: 2, IF: 5, OF: 3, DH: 1 },
+    exempt: 'gold', kind: 'round', announceRound: 126, round: 134
+  },
+  p12: {
+    id: 'p12', name: '프리미어12', full: 'WBSC 프리미어12', tag: '[프리미어12]', month: 11, from: 2027, cycle: 4,
+    size: 26, minP: 11, minC: 2, minIF: 5, minOF: 4, quota: { P: 12, C: 2, IF: 7, OF: 4, DH: 1 },
+    agAge: false, wild: 0, exempt: 'none', kind: 'seasonEnd'
+  },
+  ol: {
+    id: 'ol', name: '올림픽', full: '하계올림픽 야구', tag: '[올림픽]', month: 8, from: 2028, cycle: 4,
+    size: 24, minP: 10, minC: 2, minIF: 4, minOF: 4, quota: { P: 11, C: 2, IF: 6, OF: 4, DH: 1 },
+    agAge: false, wild: 0, exempt: 'medal', kind: 'round', announceRound: 104, round: 112
+  }
+};
+var INTL_EXEMPT_TEXT = {
+  gold: '아시안게임 금메달 시 엔트리 내 미필 선수 전원 병역 특례(군필 처리)',
+  medal: '올림픽 동메달 이상(금·은·동) 시 엔트리 내 미필 선수 전원 병역 특례(군필 처리)',
+  none: '이 대회는 병역 특례 대상이 아닙니다'
+};
+
+function intlTourDue(id, year) {
+  var c = INTL_TOURS[id]; if (!c) return false;
+  return year >= c.from && (year - c.from) % c.cycle === 0;
+}
+function intlTournamentsInYear(year) {
+  return INTL_ORDER.filter(function (id) { return intlTourDue(id, year); });
+}
+function intlDoneKey(id, year) { return id + ':' + year; }
+function intlHostOf(id, year) {
+  if (id === 'ag') return year === 2026 ? '아이치·나고야' : year === 2030 ? '도하' : year === 2034 ? '리야드' : '개최지 미정';
+  if (id === 'ol') return year === 2028 ? '로스앤젤레스' : year === 2032 ? '브리즈번' : year === 2036 ? '개최지 미정' : '개최지 미정';
+  if (id === 'wbc') return '도쿄·마이애미';
+  if (id === 'p12') return year === 2031 ? '타이베이' : '도쿄';
+  return '';
+}
+function intlMonthTxt(month) { return month + '월'; }
+function intlOpponentsOf(id) {
+  if (id === 'wbc') return [{ name: '일본', flag: '🇯🇵', str: 76 }, { name: '미국', flag: '🇺🇸', str: 77 }, { name: '대만', flag: '🇹🇼', str: 68 }, { name: '쿠바', flag: '🇨🇺', str: 70 }, { name: '호주', flag: '🇦🇺', str: 64 }];
+  if (id === 'ag') return [{ name: '일본', flag: '🇯🇵', str: 69 }, { name: '대만', flag: '🇹🇼', str: 66 }, { name: '호주', flag: '🇦🇺', str: 61 }, { name: '중국', flag: '🇨🇳', str: 52 }];
+  if (id === 'p12') return [{ name: '일본', flag: '🇯🇵', str: 74 }, { name: '미국', flag: '🇺🇸', str: 74 }, { name: '대만', flag: '🇹🇼', str: 68 }, { name: '네덜란드', flag: '🇳🇱', str: 66 }, { name: '호주', flag: '🇦🇺', str: 63 }];
+  if (id === 'ol') return [{ name: '일본', flag: '🇯🇵', str: 75 }, { name: '미국', flag: '🇺🇸', str: 76 }, { name: '대만', flag: '🇹🇼', str: 69 }, { name: '네덜란드', flag: '🇳🇱', str: 67 }];
+  return [];
+}
+
+/* ── 상태 ── */
+function intlDefaultState(year) {
+  return { ver: 1, year: year || 2026, tour: null, pending: null, pauseSim: false, nt: null, history: [], declined: {}, done: {}, result: null, rosterSel: [], rosterFilter: 'top' };
+}
+function intlState() {
+  var lg = S.league; if (!lg) return null;
+  if (!lg.intl) lg.intl = intlDefaultState(lg.year);
+  var it = lg.intl;
+  if (!it.history) it.history = [];
+  if (!it.declined) it.declined = {};
+  if (!it.done) it.done = {};
+  if (it.nt === undefined) it.nt = null;
+  if (it.tour === undefined) it.tour = null;
+  if (it.pending === undefined) it.pending = null;
+  if (it.pauseSim === undefined) it.pauseSim = false;
+  if (it.result === undefined) it.result = null;
+  if (!it.rosterSel) it.rosterSel = [];
+  if (!it.rosterFilter) it.rosterFilter = 'top';
+  return it;
+}
+
+/* ── 국대 감독 오퍼 자격 (성적 기반) ──
+   · 한국시리즈 우승/준우승 경력  또는
+   · 최근 3년 내 가을야구(정규시즌 5위 이내) 진출 + 구단 신임도(groupTrust) 65 이상 */
+function intlCredentialInfo() {
+  var lg = S.league, tid = lg.userTeam, t = teamById(tid);
+  var hist = lg.history || [];
+  var ksWin = 0, ksRunner = 0, recentPo = 0, poN = 0;
+  for (var i = 0; i < hist.length; i++) {
+    var h = hist[i]; if (!h || h.year >= lg.year) continue;
+    if (h.champion === tid) ksWin++;
+    else if ((h.userRank || 10) <= 2) ksRunner++;
+    if ((h.userRank || 10) <= 5) { poN++; if (h.year >= lg.year - 3) recentPo++; }
+  }
+  /* 현재 시즌이 정규시즌 종료·가을야구 이후라면 이번 시즌 성적도 반영 */
+  var curRank = (lg.finalRank && lg.finalRank[tid]) || null;
+  if (curRank) {
+    var curChamp = (lg.po && lg.po.champion) || null;
+    if (curChamp === tid) ksWin++;
+    else if (curRank <= 2) ksRunner++;
+    if (curRank <= 5) { poN++; recentPo++; }
+  }
+  var trust = Math.round((t && t.groupTrust) || 58);
+  var dismissed = !!(lg.gmStatus && lg.gmStatus.dismissed);
+  var eligible = !dismissed && (ksWin > 0 || ksRunner > 0 || (recentPo >= 1 && trust >= 65));
+  var why = [];
+  if (ksWin > 0) why.push('한국시리즈 우승 ' + ksWin + '회');
+  if (ksRunner > 0) why.push('한국시리즈 준우승 ' + ksRunner + '회');
+  if (recentPo > 0) why.push('최근 3년 가을야구 진출 ' + recentPo + '회');
+  why.push('구단 신임도 ' + trust);
+  return { eligible: eligible, ksWin: ksWin, ksRunner: ksRunner, recentPo: recentPo, poN: poN, trust: trust, reason: why.join(' · ') };
+}
+function intlCanModal() {
+  return typeof document !== 'undefined' && !!document && !!document.body && typeof openModal === 'function';
+}
+function intlPending() { var it = intlState(); return it ? it.pending : null; }
+function intlModalTypeFor(stage) {
+  if (stage === 'offer' || stage === 'renewal') return 'ntOffer';
+  if (stage === 'roster') return 'ntRoster';
+  if (stage === 'tour') return 'ntTour';
+  return 'ntOffer';
+}
+function intlSetPending(stage, tourId, year) {
+  var it = intlState();
+  it.pending = { tourId: tourId, year: year, stage: stage, defer: false };
+  it.pauseSim = true;
+  try { persist('league'); } catch (e) {}
+  if (intlCanModal()) { try { openModal({ type: intlModalTypeFor(stage) }); } catch (e2) {} }
+  return it.pending;
+}
+/* 모달을 X로 닫았을 때: 자동 재오픈 대신 홈 카드에서 다시 열 수 있게 defer 표시 */
+function intlMarkPendingDefer() {
+  var it = intlState(); if (!it || !it.pending) return;
+  it.pending.defer = true;
+  try { persist('league'); } catch (e) {}
+}
+function intlTryResumePending() {
+  var it = intlState();
+  if (!it || !it.pending || it.pending.defer) return false;
+  if (!intlCanModal()) return false;
+  try { openModal({ type: intlModalTypeFor(it.pending.stage) }); return true; } catch (e) { return false; }
+}
+function intlNextTournament() {
+  var lg = S.league, it = intlState(); if (!lg || !it) return null;
+  for (var dy = 0; dy <= 6; dy++) {
+    var y = lg.year + dy, ids = intlTournamentsInYear(y);
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i], c = INTL_TOURS[id];
+      if (it.done[intlDoneKey(id, y)]) continue;
+      if (dy === 0 && c.kind === 'round' && (lg.round || 0) > c.round) continue;
+      return { id: id, year: y, name: c.name, month: c.month, host: intlHostOf(id, y), tag: c.tag };
+    }
+  }
+  return null;
+}
+
+/* ── 오퍼 발생 ── */
+function intlOfferNewsInsert(tourId, year) {
+  var lg = S.league, c = INTL_TOURS[tourId], cr = intlCredentialInfo();
+  var teamName = teamFullName(lg.userTeam);
+  addArt('intl', '[국대]', teamName + ' 단장, ' + year + ' ' + c.name + ' 대한민국 국가대표팀 감독 제의 받아… 수락 여부 주목',
+    '기술위원회가 ' + teamName + '의 단장에게 ' + year + ' ' + c.name + '([대회일정] ' + c.month + '월 · ' + intlHostOf(tourId, year) + ') 대한민국 국가대표팀 감독직을 제안했다. 최근 구단 운영 성적(' + cr.reason + ')을 높이 평가한 결정이다. 대표팀 감독은 엔트리 ' + c.size + '인을 직접 선발해 대회를 지휘하게 되며, 수락 여부는 구단주와 논의를 거쳐 결정된다.',
+    intlOfferFanReact(), true);
+}
+function intlAnnounce(tourId, year, force) {
+  var lg = S.league, it = intlState();
+  if (!lg || !INTL_TOURS[tourId]) return null;
+  var key = intlDoneKey(tourId, year);
+  if (it.done[key]) return null;
+  if (it.pending) return it.pending;
+  if (it.tour && it.tour.user && it.tour.id === tourId && it.tour.year === year && !it.tour.done) return null;
+  if (!force && !intlCanModal()) return null;
+  var nt = it.nt;
+  if (nt && nt.active) {
+    return intlSetPending('renewal', tourId, year);
+  }
+  var cr = intlCredentialInfo();
+  if (!cr.eligible) return null;
+  if (it.declined[key]) return null;
+  intlOfferNewsInsert(tourId, year);
+  return intlSetPending('offer', tourId, year);
+}
+
+/* ── 시즌 중 트리거 (onRoundAdvanced에서 매 라운드 호출) ── */
+function intlOnRound(r) {
+  var lg = S.league; if (!lg) return;
+  var it = intlState(); if (!it) return;
+  var ids = intlTournamentsInYear(lg.year);
+  for (var i = 0; i < ids.length; i++) {
+    var id = ids[i], c = INTL_TOURS[id];
+    if (c.kind !== 'round') continue;
+    var key = intlDoneKey(id, lg.year);
+    if (it.done[key]) continue;
+    if (r === c.announceRound && !it.pending) intlAnnounce(id, lg.year);
+    if (r >= c.round) {
+      var t = it.tour;
+      var userTour = t && t.id === id && t.year === lg.year && t.user && !t.done;
+      if (userTour) {
+        if (!(it.pending && it.pending.stage === 'tour' && it.pending.tourId === id)) intlSetPending('tour', id, lg.year);
+      } else {
+        if (it.pending && it.pending.tourId === id && it.pending.year === lg.year) { it.pending = null; it.pauseSim = false; }
+        intlRunAiTournament(id, lg.year);
+      }
+    }
+  }
+}
+/* ── 프리미어12 (11월 · 시즌 종료 직후 onSeasonEnded에서 호출) ── */
+function intlOnSeasonEnded() {
+  var lg = S.league, it = intlState(); if (!lg || !it) return null;
+  if (!intlTourDue('p12', lg.year)) return null;
+  var key = intlDoneKey('p12', lg.year);
+  if (it.done[key] || it.pending) return null;
+  var nt = it.nt;
+  if (intlCanModal()) {
+    if (nt && nt.active) { intlSetPending('renewal', 'p12', lg.year); return 'renewal'; }
+    var cr = intlCredentialInfo();
+    if (cr.eligible && !it.declined[key]) { intlOfferNewsInsert('p12', lg.year); intlSetPending('offer', 'p12', lg.year); return 'offer'; }
+  }
+  intlRunAiTournament('p12', lg.year);
+  return 'ai';
+}
+/* ── WBC (3월 · 다음 시즌 개막 openNextSeason에서 호출) ── */
+function intlOnSeasonStart() {
+  var lg = S.league, it = intlState(); if (!lg || !it) return null;
+  if (!intlTourDue('wbc', lg.year)) return null;
+  var key = intlDoneKey('wbc', lg.year);
+  if (it.done[key] || it.pending) return null;
+  var nt = it.nt;
+  if (intlCanModal()) {
+    if (nt && nt.active) { intlSetPending('renewal', 'wbc', lg.year); return 'renewal'; }
+    var cr = intlCredentialInfo();
+    if (cr.eligible && !it.declined[key]) { intlOfferNewsInsert('wbc', lg.year); intlSetPending('offer', 'wbc', lg.year); return 'offer'; }
+  }
+  intlRunAiTournament('wbc', lg.year);
+  return 'ai';
+}
+
+/* ── 오퍼 응답 ── */
+function ntAcceptOffer() {
+  var lg = S.league, it = intlState(), p = it.pending;
+  if (!p || (p.stage !== 'offer' && p.stage !== 'renewal')) return { err: '진행 중인 국가대표팀 감독 오퍼가 없습니다.' };
+  var c = INTL_TOURS[p.tourId];
+  var isRenew = p.stage === 'renewal';
+  if (!it.nt) it.nt = { active: true, since: lg.year, streak: 0, tours: 0, titles: 0, medals: 0 };
+  it.nt.active = true; it.nt.team = lg.userTeam;
+  if (!isRenew) { it.nt.since = lg.year; it.nt.streak = 0; }
+  it.nt.tours = (it.nt.tours || 0) + 1;
+  var teamName = teamFullName(lg.userTeam);
+  if (isRenew) {
+    addArt('intl', '[국대]', '기술위원회, ' + teamName + ' 단장과 국가대표팀 감독 연임 재계약… ' + p.year + ' ' + c.name + '까지 지휘',
+      teamName + '의 단장이 ' + p.year + ' ' + c.name + '([대회일정] ' + c.month + '월 · ' + intlHostOf(p.tourId, p.year) + ') 대한민국 국가대표팀 감독으로 연임한다. 직전 대회 ' + (it.nt.lastResult || '성적') + '을(를) 이끈 지도력을 인정받았다. 이번 대회에서도 엔트리 ' + c.size + '인을 직접 선발해 지휘한다.',
+      intlRetainFanReact(), true);
+  } else {
+    addArt('intl', '[국대]', '[오피셜] ' + teamName + ' 단장, 대한민국 국가대표팀 감독 취임… ' + p.year + ' ' + c.name + ' 지휘',
+      teamName + '의 단장이 대한민국 국가대표팀 감독으로 취임했다. ' + p.year + ' ' + c.name + '([대회일정] ' + c.month + '월 · ' + intlHostOf(p.tourId, p.year) + ')부터 지휘봉을 잡는다. 임기 동안 엔트리 ' + c.size + '인 선발과 대회 지휘를 맡는다. ' + (c.exempt === 'gold' ? '아시안게임 금메달 시 엔트리 내 미필 선수 전원이 병역 특례를 받는다.' : c.exempt === 'medal' ? '올림픽 동메달 이상 시 엔트리 내 미필 선수 전원이 병역 특례를 받는다.' : ''),
+      intlMgrHireFanReact(), true);
+  }
+  it.pending = { tourId: p.tourId, year: p.year, stage: 'roster', defer: false };
+  it.rosterSel = [];
+  it.rosterFilter = 'top';
+  persist('league', 'news');
+  return { ok: true, stage: 'roster', tourId: p.tourId, year: p.year };
+}
+function ntDeclineOffer() {
+  var lg = S.league, it = intlState(), p = it.pending;
+  if (!p || (p.stage !== 'offer' && p.stage !== 'renewal')) return { err: '진행 중인 국가대표팀 감독 오퍼가 없습니다.' };
+  var c = INTL_TOURS[p.tourId], key = intlDoneKey(p.tourId, p.year);
+  var wasRenew = p.stage === 'renewal';
+  it.declined[key] = true;
+  if (wasRenew && it.nt) { it.nt.active = false; it.nt.stepDownYear = p.year; }
+  it.pending = null; it.pauseSim = false;
+  var teamName = teamFullName(lg.userTeam);
+  if (p.tourId === 'p12' || p.tourId === 'wbc') intlRunAiTournament(p.tourId, p.year);
+  addArt('intl', '[국대]', teamName + ' 단장, ' + p.year + ' ' + c.name + ' 국가대표팀 감독직 고사… \"구단에 집중\"',
+    teamName + '의 단장이 ' + p.year + ' ' + c.name + ' 대한민국 국가대표팀 감독직을 고사했다. 구단 운영에 전념하겠다는 의사를 밝힌 것으로 전해졌다. 기술위원회는 차선책 마련에 나섰다.',
+    intlDeclineFanReact(), true);
+  persist('league', 'news');
+  return { ok: true };
+}
+
+/* ── 대표팀 엔트리 선발 ── */
+function intlPosGroup(p) {
+  if (p.pos === 'P') return 'P';
+  if (p.pos === 'C') return 'C';
+  if (p.pos === 'DH') return 'DH';
+  if (p.pos === 'LF' || p.pos === 'CF' || p.pos === 'RF') return 'OF';
+  return 'IF';
+}
+function intlRosterPool() {
+  return S.players.filter(function (p) { return p.team && !p.foreign && !p.foster && isActive(p); });
+}
+function intlSelList() { var it = intlState(); if (!it.rosterSel) it.rosterSel = []; return it.rosterSel; }
+function intlSelPlayers() { return intlSelList().map(function (id) { return P.get(id); }).filter(function (p) { return !!p; }); }
+function intlSquadStrength(ps) {
+  var pit = [], hit = [];
+  ps.forEach(function (p) { if (p.pos === 'P') pit.push(ovr(p)); else hit.push(ovr(p)); });
+  pit.sort(function (a, b) { return b - a; }); hit.sort(function (a, b) { return b - a; });
+  function avg(a) { return a.length ? a.reduce(function (s, x) { return s + x; }, 0) / a.length : 0; }
+  return avg(pit.slice(0, 8)) * 0.42 + avg(hit.slice(0, 9)) * 0.58;
+}
+function intlQuotaFor(tourId) { var c = INTL_TOURS[tourId]; return c.quota; }
+function intlAutoPickSquad(tourId) {
+  var c = INTL_TOURS[tourId];
+  var sorted = intlRosterPool().slice().sort(function (a, b) { return ovr(b) - ovr(a); });
+  var size = c.size;
+  var wildSlots = c.agAge ? c.wild : 0;
+  var youngSize = size - wildSlots;
+  var quotas = c.agAge ? c.youngQuota : c.quota;
+  var chosen = {}, sel = [];
+  function eligibleYoung(p) { return !chosen[p.id] && (!c.agAge || p.age <= 24); }
+  Object.keys(quotas).forEach(function (g) {
+    var need = quotas[g];
+    for (var i = 0; i < sorted.length && need > 0; i++) {
+      var p = sorted[i]; if (intlPosGroup(p) !== g || !eligibleYoung(p)) continue;
+      chosen[p.id] = 1; sel.push(p.id); need--;
+    }
+  });
+  for (var i2 = 0; i2 < sorted.length && sel.length < youngSize; i2++) {
+    var p2 = sorted[i2]; if (!eligibleYoung(p2)) continue;
+    chosen[p2.id] = 1; sel.push(p2.id);
+  }
+  if (c.agAge) {
+    var cnt = { P: 0, C: 0, IF: 0, OF: 0, DH: 0 };
+    sel.forEach(function (id) { var q = P.get(id); if (q) cnt[intlPosGroup(q)]++; });
+    var vets = sorted.filter(function (p) { return p.age >= 25; });
+    var wNeed = wildSlots;
+    var mins = { P: c.minP, C: c.minC, IF: c.minIF, OF: c.minOF };
+    ['C', 'P', 'IF', 'OF'].forEach(function (g) {
+      while (wNeed > 0 && cnt[g] < mins[g]) {
+        var found = null;
+        for (var k = 0; k < vets.length; k++) { if (!chosen[vets[k].id] && intlPosGroup(vets[k]) === g) { found = vets[k]; break; } }
+        if (!found) break;
+        chosen[found.id] = 1; sel.push(found.id); cnt[g]++; wNeed--;
+      }
+    });
+    for (var w = 0; w < vets.length && wNeed > 0; w++) {
+      if (chosen[vets[w].id]) continue;
+      chosen[vets[w].id] = 1; sel.push(vets[w].id); wNeed--;
+    }
+  }
+  for (var i3 = 0; i3 < sorted.length && sel.length < size; i3++) {
+    var p3 = sorted[i3]; if (chosen[p3.id]) continue;
+    chosen[p3.id] = 1; sel.push(p3.id);
+  }
+  return sel.slice(0, size);
+}
+function ntRosterSummary(tourId, sel) {
+  var c = INTL_TOURS[tourId] || INTL_TOURS.ag;
+  var ps = (sel || []).map(function (id) { return P.get(id); }).filter(function (p) { return !!p; });
+  var cnt = { P: 0, C: 0, IF: 0, OF: 0, DH: 0 }, wild = 0, low = 0;
+  ps.forEach(function (p) { cnt[intlPosGroup(p)]++; if (c.agAge && p.age >= 25) wild++; if (ovr(p) < 55) low++; });
+  var errs = [], warns = [];
+  if (ps.length !== c.size) errs.push('엔트리 ' + c.size + '명을 정확히 채워야 합니다 (현재 ' + ps.length + '명)');
+  if (cnt.P < c.minP) errs.push('투수 최소 ' + c.minP + '명 필요 (현재 ' + cnt.P + '명)');
+  if (cnt.C < c.minC) errs.push('포수 최소 ' + c.minC + '명 필요 (현재 ' + cnt.C + '명)');
+  if (cnt.IF < c.minIF) errs.push('내야수 최소 ' + c.minIF + '명 필요 (현재 ' + cnt.IF + '명)');
+  if (cnt.OF < c.minOF) errs.push('외야수 최소 ' + c.minOF + '명 필요 (현재 ' + cnt.OF + '명)');
+  if (c.agAge && wild > c.wild) errs.push('아시안게임 와일드카드(만 25세 이상) 최대 ' + c.wild + '명 초과 (현재 ' + wild + '명)');
+  if (low > 0) warns.push('종합 55 미만 선수 ' + low + '명 포함 — 대표팀 경쟁력이 크게 떨어집니다');
+  if (ps.length && cnt.P > 0 && cnt.C >= 1 && low === 0 && intlSquadStrength(ps) < 62) warns.push('대표팀 전력이 다소 약합니다 (평균 전력 ' + round1(intlSquadStrength(ps)) + ')');
+  return {
+    size: c.size, n: ps.length, cnt: cnt, wild: wild, maxWild: c.wild || 0, agAge: !!c.agAge, low: low,
+    errs: errs, warns: warns, strength: ps.length ? round1(intlSquadStrength(ps)) : 0,
+    exemptCnt: ps.filter(function (p) { return p.mil === 'none'; }).length
+  };
+}
+function ntRosterCandidates(filter) {
+  var it = intlState(); var f = filter || it.rosterFilter || 'top';
+  var all = intlRosterPool();
+  var sel = intlSelList();
+  var selMap = {}; sel.forEach(function (id) { selMap[id] = 1; });
+  var out;
+  if (f === 'mine') {
+    out = all.filter(function (p) { return p.team === S.league.userTeam; }).sort(function (a, b) { return ovr(b) - ovr(a); });
+  } else if (f === 'P' || f === 'C' || f === 'IF' || f === 'OF' || f === 'DH') {
+    out = all.filter(function (p) { return intlPosGroup(p) === f; }).sort(function (a, b) { return ovr(b) - ovr(a); });
+  } else {
+    out = all.slice().sort(function (a, b) { return ovr(b) - ovr(a); }).slice(0, 60);
+  }
+  return { filter: f, total: out.length, list: out };
+}
+function ntAutoRoster() {
+  var it = intlState(), p = it.pending;
+  if (!p || p.stage !== 'roster') return { err: '엔트리 선발 단계가 아닙니다.' };
+  it.rosterSel = intlAutoPickSquad(p.tourId);
+  var sum = ntRosterSummary(p.tourId, it.rosterSel);
+  persist('league');
+  return { ok: true, sel: it.rosterSel.slice(), summary: sum };
+}
+function ntClearRoster() {
+  var it = intlState();
+  it.rosterSel = [];
+  return { ok: true };
+}
+function ntSetRosterFilter(f) {
+  var it = intlState();
+  it.rosterFilter = f || 'top';
+  return it.rosterFilter;
+}
+function ntToggleRoster(pid) {
+  var it = intlState(), p = it.pending;
+  if (!p || p.stage !== 'roster') return { err: '엔트리 선발 단계가 아닙니다.' };
+  var c = INTL_TOURS[p.tourId];
+  var sel = intlSelList();
+  var idx = sel.indexOf(pid);
+  if (idx >= 0) { sel.splice(idx, 1); persist('league'); return { ok: true, added: false }; }
+  var pl = P.get(pid);
+  if (!pl || !pl.team || pl.foreign || pl.foster || !isActive(pl)) return { err: '선발할 수 없는 선수입니다.' };
+  if (sel.length >= c.size) return { err: '엔트리가 가득 찼습니다 (' + c.size + '명). 한 명을 빼고 선발하세요.' };
+  sel.push(pid);
+  persist('league');
+  return { ok: true, added: true };
+}
+function ntConfirmRoster() {
+  var lg = S.league, it = intlState(), p = it.pending;
+  if (!p || p.stage !== 'roster') return { err: '엔트리 선발 단계가 아닙니다.' };
+  var c = INTL_TOURS[p.tourId];
+  var sum = ntRosterSummary(p.tourId, intlSelList());
+  if (sum.errs.length) return { err: sum.errs[0], errs: sum.errs };
+  var sel = intlSelList().slice();
+  var tour = intlBuildTournament(p.tourId, p.year, sel, true);
+  it.tour = tour;
+  var mineN = 0;
+  sel.forEach(function (id) { var pl = P.get(id); if (pl && pl.team === lg.userTeam) mineN++; });
+  var teamName = teamFullName(lg.userTeam);
+  addArt('intl', '[국대]', '대한민국, ' + p.year + ' ' + c.name + ' 대표팀 엔트리 ' + c.size + '인 확정… ' + teamName + ' ' + mineN + '명 발탁',
+    '기술위원회가 ' + p.year + ' ' + c.name + '에 출전할 대한민국 야구 대표팀 ' + c.size + '인 엔트리를 확정했다. 대표팀 전력 지수 ' + sum.strength + ', 투수 ' + sum.cnt.P + '명 · 포수 ' + sum.cnt.C + '명 · 내야 ' + sum.cnt.IF + '명 · 외야 ' + sum.cnt.OF + '명 구성이다.' + (c.agAge ? ' 만 24세 이하 선수 중심에 와일드카드 ' + sum.wild + '명을 더했다.' : '') + ' ' + teamName + '에서는 ' + mineN + '명이 태극마크를 달았다.' + (sum.exemptCnt ? ' 이번 엔트리에는 미필 선수 ' + sum.exemptCnt + '명이 포함돼 ' + (c.exempt === 'gold' ? '금메달' : '메달') + ' 획득 시 병역 특례 대상이 된다.' : ''),
+    intlRosterFanReact(), true);
+  if (c.kind === 'round') {
+    it.pending = null; it.pauseSim = false;
+  } else {
+    it.pending = { tourId: p.tourId, year: p.year, stage: 'tour', defer: false };
+    it.pauseSim = true;
+  }
+  persist('league', 'news');
+  return { ok: true, tour: tour, stage: it.pending ? it.pending.stage : 'awaiting' };
+}
+
+/* ── 대회 시뮬레이션 ── */
+function intlSimScore(strA, strB) {
+  var pA = 1 / (1 + Math.exp(-(strA - strB) / 6.5));
+  var winA = R() < pA;
+  var w = 2 + rint(0, 4) + (R() < 0.18 ? 2 : 0);
+  var l = Math.max(0, w - (1 + rint(0, 3)));
+  if (l >= w) l = w - 1;
+  return winA ? { a: w, b: l } : { a: l, b: w };
+}
+function intlWeightedPick(arr) {
+  var tot = 0; arr.forEach(function (p) { tot += Math.max(1, ovr(p) - 40); });
+  var r = R() * tot;
+  for (var i = 0; i < arr.length; i++) { r -= Math.max(1, ovr(arr[i]) - 40); if (r <= 0) return arr[i]; }
+  return arr[arr.length - 1];
+}
+function intlHero(ps, win) {
+  if (!ps || !ps.length) return '';
+  var hits = ps.filter(function (p) { return p.pos !== 'P'; });
+  var pits = ps.filter(function (p) { return p.pos === 'P'; });
+  var usePit = pits.length && (!hits.length || R() < (win ? 0.34 : 0.42));
+  if (usePit) {
+    var pp = intlWeightedPick(pits);
+    var ip = rint(5, 7), er = rint(0, win ? 2 : 4), so = rint(3, 10);
+    return pp.name + ' ' + ip + '이닝 ' + er + '실점 ' + so + '탈삼진';
+  }
+  var hp = intlWeightedPick(hits);
+  var ab = 3 + (R() < 0.4 ? 1 : 0);
+  var h = Math.min(ab, win ? rint(1, 3) : rint(0, 2));
+  var hr = h > 0 && R() < 0.3 ? 1 : 0;
+  var rbi = h > 0 ? rint(0, 3) : 0;
+  return hp.name + ' ' + ab + '타수 ' + h + '안타' + (hr ? ' ' + hr + '홈런' : '') + ' ' + rbi + '타점';
+}
+function intlBuildTournament(tourId, year, squad, user) {
+  var c = INTL_TOURS[tourId];
+  var ps = (squad || []).map(function (id) { return P.get(id); }).filter(function (p) { return !!p; });
+  var korStr = ps.length ? intlSquadStrength(ps) : 66;
+  var opps = intlOpponentsOf(tourId);
+  var teams = [{ name: '대한민국', flag: '🇰🇷', str: korStr, me: true }];
+  opps.forEach(function (o) { teams.push({ name: o.name, flag: o.flag, str: o.str, me: false }); });
+  var n = teams.length;
+  var res = {};
+  for (var i = 0; i < n; i++) for (var j = i + 1; j < n; j++) res[i + '|' + j] = intlSimScore(teams[i].str, teams[j].str);
+  function getRes(i, j) { return i < j ? res[i + '|' + j] : { a: res[j + '|' + i].b, b: res[j + '|' + i].a }; }
+  var tbl = teams.map(function (t) { return { name: t.name, flag: t.flag, me: !!t.me, w: 0, l: 0, rf: 0, ra: 0 }; });
+  for (var a = 0; a < n; a++) for (var b = a + 1; b < n; b++) {
+    var r = res[a + '|' + b];
+    tbl[a].rf += r.a; tbl[a].ra += r.b; tbl[b].rf += r.b; tbl[b].ra += r.a;
+    if (r.a > r.b) { tbl[a].w++; tbl[b].l++; } else { tbl[b].w++; tbl[a].l++; }
+  }
+  var order = tbl.map(function (x, idx) { return { i: idx, w: x.w, d: x.rf - x.ra, rf: x.rf }; })
+    .sort(function (p, q) { return (q.w - p.w) || (q.d - p.d) || (q.rf - p.rf); });
+  var rankOfIdx = {}; order.forEach(function (o, k) { rankOfIdx[o.i] = k + 1; });
+  var korRank = rankOfIdx[0];
+  var steps = [];
+  for (var oi = 1; oi < n; oi++) {
+    var rr = getRes(0, oi);
+    var win = rr.a > rr.b;
+    steps.push({ kind: 'group', label: '조별리그 ' + oi + '차전', opp: teams[oi].name, oppFlag: teams[oi].flag, kor: rr.a, oppScore: rr.b, win: win, hero: intlHero(ps, win) });
+  }
+  var outcome = null, medal = null;
+  if (korRank <= 4) {
+    var rankIdx = function (rk) { return order[rk - 1].i; };
+    var semiOpp = korRank === 1 ? rankIdx(4) : korRank === 4 ? rankIdx(1) : korRank === 2 ? rankIdx(3) : rankIdx(2);
+    var otherPair = korRank <= 2 ? [rankIdx(2), rankIdx(3)] : [rankIdx(1), rankIdx(4)];
+    var sg = intlSimScore(korStr, teams[semiOpp].str);
+    var sw = sg.a > sg.b;
+    steps.push({ kind: 'semi', label: '4강 준결승', opp: teams[semiOpp].name, oppFlag: teams[semiOpp].flag, kor: sg.a, oppScore: sg.b, win: sw, hero: intlHero(ps, sw) });
+    var og = intlSimScore(teams[otherPair[0]].str, teams[otherPair[1]].str);
+    var otherWinner = og.a > og.b ? otherPair[0] : otherPair[1];
+    var otherLoser = og.a > og.b ? otherPair[1] : otherPair[0];
+    if (sw) {
+      var fg = intlSimScore(korStr, teams[otherWinner].str);
+      var fw = fg.a > fg.b;
+      steps.push({ kind: 'final', label: '결승', opp: teams[otherWinner].name, oppFlag: teams[otherWinner].flag, kor: fg.a, oppScore: fg.b, win: fw, hero: intlHero(ps, fw) });
+      outcome = fw ? '우승' : '준우승';
+    } else {
+      var bg = intlSimScore(korStr, teams[otherLoser].str);
+      var bw = bg.a > bg.b;
+      steps.push({ kind: 'bronze', label: '3·4위전', opp: teams[otherLoser].name, oppFlag: teams[otherLoser].flag, kor: bg.a, oppScore: bg.b, win: bw, hero: intlHero(ps, bw) });
+      outcome = bw ? '3위' : '4위';
+    }
+  } else outcome = '조별리그 탈락';
+  medal = outcome === '우승' ? 'gold' : outcome === '준우승' ? 'silver' : outcome === '3위' ? 'bronze' : null;
+  return {
+    id: tourId, year: year, name: c.name, tag: c.tag, host: intlHostOf(tourId, year), size: c.size,
+    user: !!user, squad: (squad || []).slice(), power: round1(korStr), teams: teams, table: tbl, order: order,
+    korRank: korRank, steps: steps, stepIdx: 0, done: false, outcome: outcome, medal: medal, exempt: c.exempt, record: null
+  };
+}
+function intlTourMedalLabel(medal) { return medal === 'gold' ? '금메달' : medal === 'silver' ? '은메달' : medal === 'bronze' ? '동메달' : ''; }
+function intlTourOutcomeLabel(tour) {
+  if (tour.outcome === '우승') return '우승(금메달)';
+  if (tour.outcome === '준우승') return '준우승(은메달)';
+  if (tour.outcome === '3위') return '3위(동메달)';
+  return tour.outcome;
+}
+function intlGroupDone(tour) { return tour && tour.stepIdx >= (tour.teams.length - 1); }
+
+/* 병역 특례 — 아시안게임 금메달 / 올림픽 동메달 이상이면 엔트리 내 미필 선수 전원 군필 처리 */
+function intlApplyExempt(tour) {
+  var c = INTL_TOURS[tour.id];
+  if (!c) return [];
+  var ok = c.exempt === 'gold' ? tour.medal === 'gold' : c.exempt === 'medal' ? (tour.medal === 'gold' || tour.medal === 'silver' || tour.medal === 'bronze') : false;
+  if (!ok) return [];
+  var out = [];
+  (tour.squad || []).forEach(function (pid) {
+    var p = P.get(pid); if (!p) return;
+    if (p.mil === 'none') { p.mil = 'done'; p.milLeft = 0; p.ntExempt = (p.ntExempt || 0) + 1; out.push(p); }
+  });
+  return out;
+}
+/* 대표팀 참가 경험 — 사기·경험치 소폭 상승(유망주 기술 +1 가능), 피로 리스크는 과도하지 않게 */
+function intlParticipantGains(tour) {
+  var medaled = !!tour.medal;
+  (tour.squad || []).forEach(function (pid) {
+    var p = P.get(pid); if (!p) return;
+    p.ntCaps = (p.ntCaps || 0) + 1;
+    if (medaled) p.ntMedals = (p.ntMedals || 0) + 1;
+    var dm = 4 + (medaled ? 2 : 0);
+    if (R() < 0.12) dm -= 2;   /* 대표팀 일정으로 인한 경미한 피로 */
+    p.morale = clamp((p.morale || 65) + dm, 0, 100);
+    if (p.age <= 25) {
+      var keys = p.pos === 'P' ? ['st', 'ct', 'br'] : ['c', 'p', 'e'];
+      var cap = POT_CAP[p.pot] || 78;
+      var k = keys[rint(0, keys.length - 1)];
+      if (p.r[k] < cap && R() < 0.7) p.r[k] = p.r[k] + 1;
+    }
+  });
+}
+function intlFinalizeTournament(tour, opt) {
+  var lg = S.league, it = intlState();
+  var c = INTL_TOURS[tour.id];
+  var key = intlDoneKey(tour.id, tour.year);
+  if (it.done[key]) return it.result;
+  tour.done = true; tour.stepIdx = tour.steps.length;
+  var user = !!tour.user;
+  var wins = 0, losses = 0;
+  tour.steps.forEach(function (s) { if (s.win) wins++; else losses++; });
+  tour.record = wins + '승 ' + losses + '패';
+  var outTxt = intlTourOutcomeLabel(tour);
+  var medalTxt = intlTourMedalLabel(tour.medal);
+  var last = tour.steps.length ? tour.steps[tour.steps.length - 1] : null;
+  var teamName = teamFullName(lg.userTeam);
+  /* 1) 병역 특례 */
+  var exempted = intlApplyExempt(tour);
+  /* 2) 참가 경험 */
+  intlParticipantGains(tour);
+  /* 3) 결과 기사 */
+  var head, body;
+  if (tour.outcome === '우승') {
+    head = '[오피셜] 대한민국, ' + tour.year + ' ' + c.name + ' 금메달! ' + (last ? last.label + '서 ' + last.opp + ' ' + last.kor + ':' + last.oppScore + ' 제압' : '정상 등극');
+    body = '대한민국이 ' + tour.year + ' ' + tour.name + '(' + tour.host + ')에서 금메달을 목에 걸었다. ' + (last ? last.label + '에서 ' + last.opp + '을(를) ' + last.kor + ':' + last.oppScore + '로 꺾었다. 주요 활약: ' + last.hero + '. ' : '') + '대회 성적 ' + tour.record + '. ' + (user ? teamName + ' 단장이 대표팀 감독으로서 지휘한 대회다.' : '');
+  } else if (tour.outcome === '준우승') {
+    head = '[오피셜] 대한민국, ' + tour.year + ' ' + c.name + ' 은메달… 결승서 ' + (last ? last.opp + '에 ' + last.kor + ':' + last.oppScore + ' 석패' : '석패');
+    body = '대한민국이 ' + tour.year + ' ' + tour.name + ' 결승에서 ' + (last ? last.opp + '에게 ' + last.kor + ':' + last.oppScore + '로 패하며 은메달을 차지했다. 주요 활약: ' + last.hero + '. ' : '') + '대회 성적 ' + tour.record + '. ' + (user ? teamName + ' 단장이 대표팀 감독으로서 지휘한 대회다.' : '');
+  } else if (tour.outcome === '3위') {
+    head = '[오피셜] 대한민국, ' + tour.year + ' ' + c.name + ' 동메달… ' + (last ? last.label + '서 ' + last.opp + ' ' + last.kor + ':' + last.oppScore + ' 제압' : '3위');
+    body = '대한민국이 ' + tour.year + ' ' + tour.name + ' 3·4위전에서 ' + (last ? last.opp + '을(를) ' + last.kor + ':' + last.oppScore + '로 꺾고 동메달을 확보했다. 주요 활약: ' + last.hero + '. ' : '') + '대회 성적 ' + tour.record + '. ' + (user ? teamName + ' 단장이 대표팀 감독으로서 지휘한 대회다.' : '');
+  } else if (tour.outcome === '4위') {
+    head = '대한민국, ' + tour.year + ' ' + c.name + ' 4위… 메달 눈앞에서 아쉬움';
+    body = '대한민국이 ' + tour.year + ' ' + tour.name + ' 3·4위전에서 ' + (last ? last.opp + '에 ' + last.kor + ':' + last.oppScore + '로 패하며 4위로 대회를 마쳤다. 주요 활약: ' + last.hero + '. ' : '') + '대회 성적 ' + tour.record + '. ' + (user ? teamName + ' 단장이 대표팀 감독으로서 지휘한 대회다.' : '');
+  } else {
+    head = '대한민국, ' + tour.year + ' ' + c.name + ' 조별리그 탈락… ' + tour.korRank + '위로 4강 진출 실패';
+    body = '대한민국이 ' + tour.year + ' ' + tour.name + ' 조별리그에서 ' + tour.record + '에 그치며 조 ' + tour.korRank + '위로 4강 진출에 실패했다. ' + (user ? teamName + ' 단장이 대표팀 감독으로서 지휘한 대회다.' : '');
+  }
+  addArt('intl', c.tag, head, body, intlResultFanReact(tour.outcome), true);
+  /* 4) 병역 특례 기사 */
+  if (exempted.length) {
+    var userEx = exempted.filter(function (p) { return p.team === lg.userTeam; });
+    addArt('intl', '[병역특례]', tour.year + ' ' + c.name + ' ' + medalTxt + '… 미필 ' + exempted.length + '명 병역 특례 확정',
+      '대한민국이 ' + tour.year + ' ' + c.name + '에서 ' + medalTxt + '을(를) 획득하며 대표팀 엔트리에 포함됐던 미필 선수 ' + exempted.length + '명 전원이 병역 특례를 받게 됐다. 대상: ' + exempted.map(function (p) { return p.name + '(' + teamShort(p.team) + ')'; }).join(' · ') + '.' + (userEx.length ? ' ' + teamName + ' 소속 ' + userEx.length + '명(' + userEx.map(function (p) { return p.name; }).join(' · ') + ')도 군필 처리돼 구단 전력에 큰 힘이 될 전망이다.' : '') + ' 병역 특례 선수들은 병역법과 프로야구 규약에 따라 군 복무 의무가 완료 처리된다.',
+      intlExemptFanReact(), userEx.length > 0);
+  }
+  /* 5) 구단 신임도·팬 여론 */
+  var t = teamById(lg.userTeam);
+  var dT = 0, dF = 0;
+  if (user) {
+    if (tour.medal === 'gold') { dT = 8; dF = 10; }
+    else if (tour.medal === 'silver') { dT = 5; dF = 6; }
+    else if (tour.medal === 'bronze') { dT = 3; dF = 4; }
+    else if (tour.outcome === '4위') { dT = -1; dF = -2; }
+    else { dT = -6; dF = -8; }
+  } else {
+    if (tour.medal === 'gold') { dT = 1; dF = 2; }
+    else if (tour.outcome === '조별리그 탈락') { dF = -1; }
+  }
+  if (t) {
+    if (dT) t.groupTrust = clamp((t.groupTrust || 58) + dT, 5, 99);
+    if (dF) t.fanMood = clamp((t.fanMood || 60) + dF, 5, 99);
+  }
+  /* 6) 국가대표팀 감독 평가 (연임 유지 / 교체) */
+  var ntDecision = null;
+  if (user && it.nt) {
+    var success;
+    if (tour.id === 'ag' || tour.id === 'ol') success = !!tour.medal;
+    else success = (tour.outcome === '우승' || tour.outcome === '준우승' || tour.outcome === '3위' || tour.outcome === '4위');
+    it.nt.lastResult = outTxt; it.nt.lastId = tour.id; it.nt.lastYear = tour.year; it.nt.lastOutcome = tour.outcome;
+    if (success) {
+      it.nt.active = true;
+      it.nt.streak = (it.nt.streak || 0) + 1;
+      if (tour.medal === 'gold') it.nt.titles = (it.nt.titles || 0) + 1;
+      if (tour.medal) it.nt.medals = (it.nt.medals || 0) + 1;
+      ntDecision = 'retain';
+      addArt('intl', '[국대]', '기술위원회, ' + teamName + ' 단장 국가대표팀 감독직 유지… ' + tour.year + ' ' + c.name + ' ' + outTxt + ' 성적 평가',
+        teamName + '의 단장이 ' + tour.year + ' ' + c.name + '에서 ' + outTxt + '을(를) 기록하며 기술위원회의 신뢰를 유지했다. 다음 대회에서도 대표팀 지휘를 이어갈 예정이다.',
+        intlRetainFanReact(), true);
+    } else {
+      it.nt.active = false; it.nt.endedYear = tour.year;
+      ntDecision = 'out';
+      addArt('intl', '[국대]', '기술위원회, ' + teamName + ' 단장 국가대표팀 감독 교체… ' + tour.year + ' ' + c.name + ' ' + tour.outcome + ' 부진',
+        teamName + '의 단장이 ' + tour.year + ' ' + c.name + '에서 ' + outTxt + '에 그치며 국가대표팀 감독 자리에서 물러난다. 기술위원회는 성적 부진을 이유로 감독 교체를 결정하고 후임 선임 절차에 들어갔다. ' + teamName + ' 단장은 구단 운영에 전념한다.',
+        intlOutFanReact(), true);
+    }
+  }
+  /* 7) 이력 기록 */
+  var myCallups = [];
+  (tour.squad || []).forEach(function (pid) { var p = P.get(pid); if (p && p.team === lg.userTeam) myCallups.push(p.name); });
+  var hist = {
+    year: tour.year, id: tour.id, name: c.name, tag: c.tag, host: tour.host,
+    user: user, manager: user ? teamName + ' 단장' : '대표팀 감독',
+    outcome: tour.outcome, medal: tour.medal, medalTxt: medalTxt, outTxt: outTxt, record: tour.record, rank: tour.korRank,
+    exemptN: exempted.length, exemptNames: exempted.map(function (p) { return p.name; }),
+    callupNames: myCallups, ntDecision: ntDecision
+  };
+  it.history.push(hist);
+  it.done[key] = { outcome: tour.outcome, medal: tour.medal, user: user, year: tour.year, record: tour.record };
+  var result = {
+    tourId: tour.id, year: tour.year, name: c.name, tag: c.tag, host: tour.host, user: user,
+    outcome: tour.outcome, medal: tour.medal, medalTxt: medalTxt, outTxt: outTxt, record: tour.record, rank: tour.korRank,
+    exemptNames: exempted.map(function (p) { return p.name; }),
+    exemptUserNames: exempted.filter(function (p) { return p.team === lg.userTeam; }).map(function (p) { return p.name; }),
+    dT: dT, dF: dF, ntDecision: ntDecision, ntActive: !!(it.nt && it.nt.active),
+    lastStep: last || null, steps: tour.steps.slice(), power: tour.power
+  };
+  it.result = result;
+  if (!user) it.tour = null;
+  if (it.pending && it.pending.tourId === tour.id && it.pending.year === tour.year) { it.pending = null; it.pauseSim = false; }
+  persist('league', 'players', 'news');
+  return result;
+}
+/* 유저가 국대 감독이 아닐 때 — 프로야구 대표팀이 대회를 치른다 (차출·병역 특례·뉴스) */
+function intlRunAiTournament(tourId, year) {
+  var lg = S.league, it = intlState();
+  if (!lg || !it || !INTL_TOURS[tourId]) return null;
+  var key = intlDoneKey(tourId, year);
+  if (it.done[key]) return it.done[key];
+  var c = INTL_TOURS[tourId];
+  var squad = intlAutoPickSquad(tourId);
+  var tour = intlBuildTournament(tourId, year, squad, false);
+  tour.stepIdx = tour.steps.length;
+  /* 차출 명단 기사 (우리 구단 국내 선수 차출) */
+  var mine = [];
+  squad.forEach(function (pid) { var p = P.get(pid); if (p && p.team === lg.userTeam) mine.push(p); });
+  var teamName = teamFullName(lg.userTeam);
+  addArt('intl', '[국대]', tour.year + ' ' + c.name + ' 프로야구 대표팀 명단 발표… ' + teamName + ' ' + mine.length + '명 차출',
+    '기술위원회가 ' + tour.year + ' ' + c.name + '에 출전할 대한민국 야구 대표팀 ' + c.size + '인 명단을 발표했다.' + (c.agAge ? ' 만 24세 이하 선수 중심에 와일드카드 ' + c.wild + '명을 더한 구성이다.' : '') + (c.exempt !== 'none' ? ' ' + (c.exempt === 'gold' ? '금메달' : '동메달 이상') + ' 획득 시 엔트리 내 미필 선수 전원이 병역 특례를 받는다.' : '') + ' ' + teamName + '에서는 ' + (mine.length ? mine.map(function (p) { return p.name + '(' + (POS_SHORT[p.pos] || p.pos) + ')'; }).join(' · ') + ' ' + mine.length + '명이 태극마크를 달았다.' : '선발된 선수가 없어 이번 대회는 다른 구단 선수들로만 꾸려졌다.'),
+    intlCallupFanReact(), mine.length > 0);
+  var out = intlFinalizeTournament(tour, { ai: true });
+  return out;
+}
+
+/* ── 대회 진행 (유저가 국대 감독) ── */
+function ntPlayNext() {
+  var it = intlState(), tour = it.tour;
+  if (!tour || !tour.user || tour.done) return { err: '진행 중인 대표팀 대회가 없습니다.' };
+  if (tour.stepIdx >= tour.steps.length) { var r0 = intlFinalizeTournament(tour); return { ok: true, done: true, result: r0 }; }
+  tour.stepIdx++;
+  var step = tour.steps[tour.stepIdx - 1];
+  persist('league');
+  if (tour.stepIdx >= tour.steps.length) {
+    var res = intlFinalizeTournament(tour);
+    return { ok: true, done: true, step: step, result: res };
+  }
+  return { ok: true, done: false, step: step };
+}
+function ntSimAll() {
+  var it = intlState(), tour = it.tour;
+  if (!tour || !tour.user) return { err: '진행 중인 대표팀 대회가 없습니다.' };
+  if (tour.done) return { ok: true, done: true, result: it.result };
+  tour.stepIdx = tour.steps.length;
+  var res = intlFinalizeTournament(tour);
+  if (it.pending && it.pending.stage === 'tour') { it.pending = null; it.pauseSim = false; persist('league'); }
+  return { ok: true, done: true, result: res };
+}
+function ntResultClose() {
+  var it = intlState();
+  if (it.tour && it.tour.done) it.tour = null;
+  persist('league');
+  return { ok: true };
+}
+function ntOpenPending() {
+  var it = intlState(), p = it ? it.pending : null;
+  if (!p) return false;
+  p.defer = false;
+  persist('league');
+  if (intlCanModal()) { try { openModal({ type: intlModalTypeFor(p.stage) }); return true; } catch (e) { return false; } }
+  return false;
+}
+/* 시뮬레이션 버튼 등 사용자 행동 시: 대기 중인 국가대표팀 모달을 강제로 다시 연다 */
+function intlForcePendingModal() {
+  var it = intlState(), p = it ? it.pending : null;
+  if (!p) return false;
+  p.defer = false;
+  if (!intlCanModal()) return false;
+  try { openModal({ type: intlModalTypeFor(p.stage) }); return true; } catch (e) { return false; }
+}
+
+/* =========================================================================
    단장실 1:1 면담 — 연봉/FA/외인/다년 계약 협상 · 군입대 면담 · 보직 면담 · 감독 면담 · 모그룹
    ========================================================================= */
 
@@ -9470,7 +10275,7 @@ var TABS = [
 ];
 var SUBS = {
   club: [['l1', '1군'], ['l2', '2군'], ['lineup', '라인업'], ['rot', '로테이션']],
-  records: [['rank', '순위'], ['bat', '타자'], ['pit', '투수'], ['fut', '퓨처스'], ['hall', '명예의 전당'], ['news', '뉴스']],
+  records: [['rank', '순위'], ['intl', '🇰🇷 국대'], ['bat', '타자'], ['pit', '투수'], ['fut', '퓨처스'], ['hall', '명예의 전당'], ['news', '뉴스']],
   scout: [['amateur', '아마추어'], ['foreign', '외국인'], ['released', '방출선수'], ['trade', '트레이드']],
   ops: [['off', '스토브'], ['fin', '재정'], ['mgr', '감독·코치실'], ['edit', '에디터'], ['set', '설정']]
 };
@@ -9944,6 +10749,24 @@ function homeNews(n) {
   html += '</div>';
   return html;
 }
+/* 홈 — 국가대표팀 현황 카드 (진행 대기 중인 일정이 있으면 표시) */
+function intlHomeCard() {
+  var lg = S.league; if (!lg) return '';
+  var it = intlState(); if (!it) return '';
+  var html = '';
+  if (it.pending) {
+    var c = INTL_TOURS[it.pending.tourId] || {};
+    var ttl = it.pending.stage === 'offer' ? '🇰🇷 국가대표팀 감독 오퍼' : it.pending.stage === 'renewal' ? '🇰🇷 국가대표팀 감독 연임 오퍼' : it.pending.stage === 'roster' ? '🇰🇷 대표팀 엔트리 선발' : '🇰🇷 ' + it.pending.year + ' ' + (c.name || '') + ' 대회 진행';
+    var desc = (it.pending.stage === 'offer' || it.pending.stage === 'renewal') ? '기술위원회의 제안에 응답하세요.' : it.pending.stage === 'roster' ? '엔트리 ' + c.size + '인을 선발해 확정하세요.' : '대표팀 경기를 진행하세요.';
+    html += '<div class="card" style="box-shadow:inset 0 0 0 2px var(--amber)"><div class="flex between g8"><div class="grow"><div class="h3">' + esc(ttl) + '</div><div class="tiny mt4">' + esc(desc) + '</div></div>' +
+      '<button type="button" class="btn sm key" data-a="ntPendingOpen">열기</button></div></div>';
+  } else if (it.nt && it.nt.active) {
+    var nx = intlNextTournament();
+    html += '<div class="card tight"><div class="flex between g8"><div class="grow"><div class="h3">🇰🇷 국가대표팀 감독 겸임 중</div><div class="tiny mt4">' + (nx ? '다음 대회: ' + nx.year + ' ' + esc(nx.name) + '(' + nx.month + '월 · ' + esc(nx.host) + ')' : '예정된 다음 대회가 없습니다.') + (it.nt.lastResult ? ' · 직전 성적 ' + esc(it.nt.lastResult) : '') + '</div></div>' +
+      '<button type="button" class="btn sm" data-a="ntGo">기록</button></div></div>';
+  }
+  return html;
+}
 function renderHome() {
   var lg = S.league;
   var html = '';
@@ -9958,6 +10781,7 @@ function renderHome() {
     html += homePostseasonCard();
   }
   if (lg.gmStatus && lg.gmStatus.dismissed) html += gmDismissalCard();
+  html += intlHomeCard();
   html += homeQuickStats();
   html += homeNews(4);
   return html;
@@ -10295,10 +11119,67 @@ function renderRecords() {
     html += '<div class="tiny mt4">명예의 전당: 통산 WAR 30 이상 또는 MVP·골든글러브·통산 마일스톤(300홈런·1500안타 / 150승·300세이브) 등 · 영구결번: 재직 12시즌+WAR 40 이상, 10시즌+WAR 45·MVP·골든글러브 3회, 투수 120승·1400탈삼진, 2000안타 등 팀 레전드 커리어</div>';
     return html;
   }
+  if (sub === 'intl') {
+    html += renderIntlRecords();
+    return html;
+  }
   if (sub === 'news') {
     html += '<div class="card">' + (S.news.length ? S.news.map(function (x) { return newsItemHtml(x, true); }).join('') : '<div class="small">아직 뉴스가 없습니다.</div>') + '</div>';
     return html;
   }
+  return html;
+}
+
+/* ── 기록 > 🇰🇷 국대 — 국가대표팀 감독 현황 · 커리어 · 역대 국제대회 결과 ── */
+function renderIntlRecords() {
+  var lg = S.league, it = intlState(); if (!it) return '';
+  var html = '';
+  var nt = it.nt;
+  html += '<div class="card tight"><div class="h3">🇰🇷 대한민국 국가대표팀 감독</div>';
+  if (nt && nt.active) {
+    html += '<div class="small mt4"><b>' + esc(teamFullName(lg.userTeam)) + ' 단장</b> 겸임' + (nt.since ? ' (' + nt.since + '년 취임)' : '') + ' · 대표팀 지휘 ' + (nt.tours || 0) + '회' + (nt.lastResult ? ' · 직전 성적 <b>' + esc(nt.lastResult) + '</b> (' + nt.lastYear + ' ' + esc((INTL_TOURS[nt.lastId] || {}).name || '') + ')' : '') + '</div>';
+  } else {
+    html += '<div class="small mt4">현재 국가대표팀 감독을 맡고 있지 않습니다.</div>';
+  }
+  var cr = intlCredentialInfo();
+  html += '<div class="tiny mt4">오퍼 조건: 한국시리즈 우승/준우승 경력 또는 최근 3년 내 가을야구 진출 + 구단 신임도 65 이상. 현재 ' + esc(cr.reason) + ' → ' + (cr.eligible ? '<span class="text-green b">오퍼 대상</span>' : '미충족') + '</div>';
+  var nx = intlNextTournament();
+  if (nx) html += '<div class="tiny mt4">다음 국제대회: <b>' + nx.year + ' ' + esc(nx.name) + '</b> · ' + nx.month + '월 · ' + esc(nx.host) + ' · ' + esc(INTL_EXEMPT_TEXT[(INTL_TOURS[nx.id] || {}).exempt || 'none']) + '</div>';
+  html += '</div>';
+  if (it.pending) {
+    var c = INTL_TOURS[it.pending.tourId] || {};
+    html += '<div class="card" style="box-shadow:inset 0 0 0 2px var(--amber)"><div class="h3">진행 대기 중 — ' + it.pending.year + ' ' + esc(c.name || '') + '</div><div class="tiny mt4">' + (it.pending.stage === 'roster' ? '엔트리 ' + c.size + '인 선발' : it.pending.stage === 'tour' ? '대회 진행' : '감독 오퍼 응답') + ' 단계입니다.</div>' +
+      '<div class="row-actions mt8"><button type="button" class="btn sm key" data-a="ntPendingOpen">이어서 진행</button></div></div>';
+  }
+  var mine = it.history.filter(function (h) { return h.user; });
+  html += '<div class="sec-title"><span>대표팀 감독 커리어</span><span class="tiny">' + mine.length + '회 대회 지휘</span></div><div class="card tight">';
+  if (!mine.length) html += '<div class="small">아직 국가대표팀 감독으로 지휘한 대회가 없습니다.</div>';
+  else {
+    mine.slice().reverse().forEach(function (h) {
+      var badge = h.medalTxt ? h.medalTxt.replace('메달', '') : (h.outcome === '4위' ? '4위' : '탈락');
+      var bst = h.medal === 'gold' ? 'background:#D4A017;color:#1a1206' : h.medal === 'silver' ? 'background:#9aa4b2;color:#10151f' : h.medal === 'bronze' ? 'background:#b07040;color:#150c04' : '';
+      html += '<div class="prow" style="align-items:flex-start"><span class="pbadge" style="width:44px;height:44px;font-size:11px;' + bst + '">' + esc(badge) + '</span>' +
+        '<div class="grow"><div class="pname">' + h.year + ' ' + esc(h.name) + ' <span class="tag amber">' + esc(h.outTxt) + '</span></div>' +
+        '<div class="pmeta">' + esc(h.host) + ' · ' + esc(h.record) + ' · 조 ' + h.rank + '위' + (h.exemptN ? ' · 병역 특례 ' + h.exemptN + '명' : '') + (h.ntDecision === 'out' ? ' · 감독 교체' : h.ntDecision === 'retain' ? ' · 감독직 유지' : '') + '</div></div></div>';
+    });
+  }
+  html += '</div>';
+  html += '<div class="sec-title"><span>역대 국제대회 결과</span><span class="tiny">' + it.history.length + '개 대회</span></div><div class="card tight">';
+  if (!it.history.length) html += '<div class="small">아직 치러진 국제대회가 없습니다.</div>';
+  else {
+    it.history.slice().reverse().forEach(function (h) {
+      html += '<div class="trow" style="grid-template-columns:56px minmax(0,1fr) auto;align-items:flex-start"><span class="tag ghost" style="justify-content:center">' + h.year + '</span>' +
+        '<span class="ell"><span class="b">' + esc(h.name) + '</span> <span class="tiny">' + esc(h.host) + ' · ' + (h.user ? '우리 단장 지휘' : '대표팀 감독') + '</span><div class="tiny">' + esc(h.outTxt) + ' · ' + esc(h.record) + ' · 조 ' + h.rank + '위' + (h.exemptN ? ' · 병역 특례 ' + h.exemptN + '명' + (h.exemptNames && h.exemptNames.length ? '(' + esc(h.exemptNames.slice(0, 4).join(', ')) + (h.exemptNames.length > 4 ? ' 등' : '') + ')' : '') : '') + (h.user ? '' : (h.callupNames && h.callupNames.length ? ' · 우리 구단 차출: ' + esc(h.callupNames.join(', ')) : '')) + '</div></span>' +
+        '<span class="tag ' + (h.medal === 'gold' ? 'amber' : h.medal ? 'team' : 'ghost') + '">' + esc(h.medalTxt || h.outcome) + '</span></div>';
+    });
+  }
+  html += '</div>';
+  html += '<div class="card tight"><div class="h3">국제대회 캘린더</div><div class="tiny mt4">' +
+    '· WBC — 3년 주기, 3월 개막 시점 (2029·2032·2035…) · 병역 특례 없음<br>' +
+    '· 아시안게임 — 4년 주기, 9월 정규시즌 후반 (2026·2030·2034…) · 금메달 시 미필 전원 병역 특례 · 만 24세 이하 중심 + 와일드카드 최대 3명<br>' +
+    '· 프리미어12 — 4년 주기, 11월 시즌 종료 직후 (2027·2031·2035…) · 병역 특례 없음<br>' +
+    '· 올림픽 — 4년 주기, 8월 정규시즌 중 (2028·2032·2036…) · 동메달 이상 시 미필 전원 병역 특례<br>' +
+    '대표팀 엔트리는 포지션별 최소 인원과 총원을 맞춰 직접 선발하며, [AI 추천 선발]로 채운 뒤 일부만 바꿀 수 있습니다.</div></div>';
   return html;
 }
 
@@ -11525,8 +12406,116 @@ var MODAL_RENDER = {
   lineupSlot: modalLineupSlot, lineupBenchPick: modalLineupBenchPick, lineup2Slot: modalLineup2Slot, rot2Slot: modalRot2Slot, rotSlot: modalRotSlot, bullSlot: modalBullSlot, callupFull: modalCallupFull,
   scoutAmateur: modalScoutAmateur, signForeignConfirm: modalSignForeignConfirm, tradeResult: modalTradeResult, tradeTalk: modalTradeTalk,
   comp: modalComp, sntDeal: modalSntDeal, awards: modalAwards, openingSummary: modalOpening, mgrList: modalMgrList,
-  mgrInterview: modalMgrInterview, draftReveal: modalDraftReveal, jsonIO: modalJson, editName: modalEditName
+  mgrInterview: modalMgrInterview, draftReveal: modalDraftReveal, jsonIO: modalJson, editName: modalEditName,
+  ntOffer: modalNtOffer, ntRoster: modalNtRoster, ntTour: modalNtTour, ntResult: modalNtResult
 };
+
+/* ── 국가대표팀 모달 — 감독 오퍼 · 엔트리 선발 · 대회 진행 · 대회 결과 ── */
+function ntOfferInfoHtml(tourId, year) {
+  var c = INTL_TOURS[tourId];
+  return '<div class="fill mt8"><div class="small b">' + year + ' ' + esc(c.name) + ' · ' + intlMonthTxt(c.month) + ' · ' + esc(intlHostOf(tourId, year)) + '</div>' +
+    '<div class="tiny mt4">· 대회 일정: ' + esc(c.kind === 'round' ? '정규시즌 중 진행 (약 ' + c.round + '경기 시점)' : c.kind === 'seasonEnd' ? '시즌 종료 직후' : '시즌 개막 시점') + ' · 출전국: 대한민국 + ' + intlOpponentsOf(tourId).map(function (o) { return o.name; }).join('·') + '</div>' +
+    '<div class="tiny mt4">· 엔트리 ' + c.size + '인 직접 선발 (투수 최소 ' + c.minP + ' · 포수 ' + c.minC + ' · 내야 ' + c.minIF + ' · 외야 ' + c.minOF + ')' + (c.agAge ? ' · 만 24세 이하 중심 + 와일드카드(만 25세 이상) 최대 ' + c.wild + '명' : '') + '</div>' +
+    '<div class="tiny mt4">· ' + esc(INTL_EXEMPT_TEXT[c.exempt]) + '</div>' +
+    '<div class="tiny mt4">· 조별리그 → 4강 준결승 → 결승(및 3·4위전) · 메달 획득 시 구단 신임도·팬 여론 상승, 조별리그 탈락 등 부진 시 대표팀 감독 교체</div></div>';
+}
+function modalNtOffer(m) {
+  var it = intlState(); var p = it.pending;
+  if (!p || (p.stage !== 'offer' && p.stage !== 'renewal')) return null;
+  var isRenew = p.stage === 'renewal';
+  var nt = it.nt || {};
+  var cr = intlCredentialInfo();
+  var body = '<div class="small">' + (isRenew ? '지난 대회 ' + esc(nt.lastResult || '성적') + '을(를) 이끈 ' + esc(teamFullName(S.league.userTeam)) + ' 단장에게 기술위원회가 <b>국가대표팀 감독 연임</b>을 제안했습니다.' : '기술위원회가 ' + esc(teamFullName(S.league.userTeam)) + ' 단장에게 <b>대한민국 국가대표팀 감독직</b>을 제안했습니다. 최근 성적: ' + esc(cr.reason) + '.') + '</div>' + ntOfferInfoHtml(p.tourId, p.year);
+  var foot = '<button type="button" class="btn" data-a="ntDecline">' + (isRenew ? '연임 고사' : '거절') + '</button><button type="button" class="btn key" data-a="ntAccept">' + (isRenew ? '연임 수락 · 엔트리 선발' : '수락 · 엔트리 선발') + '</button>';
+  return { title: isRenew ? '🇰🇷 국가대표팀 감독 연임 오퍼' : '🇰🇷 대한민국 국가대표팀 감독 오퍼', body: body, foot: foot };
+}
+function ntRosterRowHtml(p, selMap, tourId) {
+  var c = INTL_TOURS[tourId];
+  var on = !!selMap[p.id];
+  var tags = '';
+  if (c.agAge && p.age >= 25) tags += ' <span class="tag amber">와일드카드</span>';
+  if (p.mil === 'none') tags += ' <span class="tag red">미필</span>';
+  if (p.team === S.league.userTeam) tags += ' <span class="tag team">우리 구단</span>';
+  return '<div class="prow tap' + (on ? ' me' : '') + '" data-a="ntToggle" data-pid="' + p.id + '">' + posTag(p) +
+    '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + tags + '</div><div class="pmeta">' + esc(teamShort(p.team)) + ' · ' + p.age + '세 · 종합 ' + ovr(p) + ' · ' + esc(POS_LABEL[p.pos] || p.pos) + '</div></div>' +
+    '<span class="tag ' + (on ? 'amber' : 'ghost') + '">' + (on ? '선발' : '선택') + '</span></div>';
+}
+function modalNtRoster(m) {
+  var it = intlState(), p = it.pending;
+  if (!p || p.stage !== 'roster') return null;
+  var c = INTL_TOURS[p.tourId];
+  var sel = it.rosterSel || [];
+  var selMap = {}; sel.forEach(function (id) { selMap[id] = 1; });
+  var sum = ntRosterSummary(p.tourId, sel);
+  var body = '<div class="tiny">' + p.year + ' ' + esc(c.name) + ' · ' + intlMonthTxt(c.month) + ' · ' + esc(intlHostOf(p.tourId, p.year)) + ' — <b>' + esc(INTL_EXEMPT_TEXT[c.exempt]) + '</b>' + (c.agAge ? ' · 만 24세 이하 중심 + 와일드카드 최대 ' + c.wild + '명' : '') + '</div>';
+  body += '<div class="fill mt8"><div class="flex between g6"><span class="small b">엔트리 ' + sum.n + ' / ' + c.size + '명</span><span class="tiny">전력 지수 ' + sum.strength + ' · 미필 ' + sum.exemptCnt + '명</span></div>' +
+    '<div class="tiny mt4">투수 ' + sum.cnt.P + '/' + c.minP + ' · 포수 ' + sum.cnt.C + '/' + c.minC + ' · 내야 ' + sum.cnt.IF + '/' + c.minIF + ' · 외야 ' + sum.cnt.OF + '/' + c.minOF + (c.agAge ? ' · 와일드카드 ' + sum.wild + '/' + c.wild : '') + '</div>' +
+    (sum.errs.length ? '<div class="tiny mt4 text-red b">' + esc(sum.errs.join(' / ')) + '</div>' : '<div class="tiny mt4 text-green">규정 충족 — 엔트리 확정 가능</div>') +
+    (sum.warns.length ? '<div class="tiny mt4" style="color:var(--amberS)">⚠ ' + esc(sum.warns.join(' / ')) + '</div>' : '') + '</div>';
+  body += '<div class="row-actions mt8"><button type="button" class="btn sm key" data-a="ntAutoFill">AI 추천 선발</button><button type="button" class="btn sm" data-a="ntRosterClear">비우기</button></div>';
+  var filters = [['top', '추천 TOP 60'], ['P', '투수'], ['C', '포수'], ['IF', '내야'], ['OF', '외야'], ['DH', '지명'], ['mine', '내 구단']];
+  body += '<div class="seg mt8">' + filters.map(function (f) { return '<button type="button" class="chip' + (it.rosterFilter === f[0] ? ' on' : '') + '" data-a="ntRosterFilter" data-v="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>';
+  var cand = ntRosterCandidates(it.rosterFilter);
+  body += '<div class="tiny mt4">' + (it.rosterFilter === 'top' ? '전체 국내 선수 중 종합 상위 60명 (포지션·내 구단 필터로 전체 확인)' : (it.rosterFilter === 'mine' ? '우리 구단 후보 ' + cand.total + '명 · 종합순' : '후보 ' + cand.total + '명 · 종합순')) + '</div>';
+  body += '<div class="card tight mt4">' + (cand.list.length ? cand.list.map(function (q) { return ntRosterRowHtml(q, selMap, p.tourId); }).join('') : '<div class="small">후보가 없습니다.</div>') + '</div>';
+  var foot = '<button type="button" class="btn" data-a="closeModal">닫기</button><button type="button" class="btn key" data-a="ntConfirmRoster"' + (sum.errs.length ? ' disabled' : '') + '>엔트리 확정 (' + sum.n + '/' + c.size + ')</button>';
+  return { title: '🇰🇷 대표팀 엔트리 선발 — ' + p.year + ' ' + esc(c.name), body: body, foot: foot };
+}
+function ntStepRowHtml(s) {
+  return '<div class="trow" style="grid-template-columns:minmax(0,1fr) auto;align-items:flex-start">' +
+    '<span class="ell"><span class="b">' + esc(s.label) + '</span> <span class="tiny">' + esc(s.oppFlag || '') + ' ' + esc(s.opp) + '</span><div class="tiny">' + esc(s.hero) + '</div></span>' +
+    '<span class="b ' + (s.win ? 'text-green' : 'text-red') + '">' + (s.win ? '승 ' : '패 ') + s.kor + ':' + s.oppScore + '</span></div>';
+}
+function modalNtTour(m) {
+  var it = intlState(), tour = it.tour;
+  if (!tour || !tour.user) return null;
+  var c = INTL_TOURS[tour.id];
+  var ps = tour.squad.map(function (id) { return P.get(id); }).filter(function (p) { return !!p; });
+  var cntP = ps.filter(function (p) { return p.pos === 'P'; }).length;
+  var body = '<div class="tiny">' + tour.year + ' ' + esc(tour.name) + ' · ' + esc(tour.host) + ' · ' + esc(INTL_EXEMPT_TEXT[c.exempt]) + '</div>';
+  body += '<div class="fill mt8"><div class="flex between g6"><span class="small b">🇰🇷 대한민국 대표팀</span><span class="tiny">엔트리 ' + tour.squad.length + '명 · 전력 ' + tour.power + '</span></div>' +
+    '<div class="tiny mt4">투수 ' + cntP + ' · 야수 ' + (ps.length - cntP) + ' · 미필 ' + ps.filter(function (p) { return p.mil === 'none'; }).length + '명 · ' + c.size + '인 엔트리</div></div>';
+  if (intlGroupDone(tour)) {
+    body += '<div class="sec-title"><span>조별리그 순위</span><span class="tiny">상위 4개국 4강 진출</span></div><div class="card tight">';
+    tour.order.forEach(function (o, k) {
+      var t = tour.table[o.i];
+      body += '<div class="trow' + (t.me ? ' me' : '') + '" style="grid-template-columns:26px minmax(0,1fr) 44px 44px 40px"><span class="num">' + (k + 1) + '</span>' +
+        '<span class="ell"><span class="b">' + esc(t.flag || '') + ' ' + esc(t.name) + '</span></span>' +
+        '<span class="r num">' + t.w + '승</span><span class="r num">' + t.l + '패</span><span class="r tiny">' + (t.rf - t.ra >= 0 ? '+' : '') + (t.rf - t.ra) + '</span></div>';
+    });
+    body += '</div>';
+  }
+  var shown = tour.steps.slice(0, tour.stepIdx);
+  body += '<div class="sec-title"><span>경기 결과</span><span class="tiny">' + shown.length + ' / ' + tour.steps.length + '경기</span></div>';
+  body += '<div class="card tight">' + (shown.length ? shown.map(ntStepRowHtml).join('') : '<div class="small">아직 치른 경기가 없습니다. 첫 경기를 진행하세요.</div>') + '</div>';
+  var next = tour.steps[tour.stepIdx];
+  if (next) {
+    body += '<div class="fill mt8" style="background:var(--team-tint)"><div class="small b">다음 경기 — ' + esc(next.label) + ' · ' + esc(next.oppFlag || '') + ' ' + esc(next.opp) + '</div><div class="tiny mt4">한 경기씩 진행하며 스코어·주요 활약을 확인하거나, 남은 경기를 일괄 진행할 수 있습니다.</div></div>';
+  }
+  var foot = next ? '<button type="button" class="btn key" data-a="ntPlayOne">' + esc(next.label) + ' 진행</button><button type="button" class="btn" data-a="ntPlayAll">남은 경기 일괄 진행</button>' : '<button type="button" class="btn key" data-a="ntResultDone">결과 확인</button>';
+  return { title: '🇰🇷 ' + tour.year + ' ' + esc(tour.name) + ' — 대한민국', body: body, foot: foot };
+}
+function modalNtResult(m) {
+  var it = intlState(); var r = it.result;
+  if (!r) return null;
+  var c = INTL_TOURS[r.tourId];
+  var body = '<div class="board-card" style="margin-bottom:10px"><div class="bc-top"><span>' + r.year + ' ' + esc(r.name) + '</span><span>' + esc(r.host) + '</span></div>' +
+    '<div class="h2 mt8" style="color:#fff">' + (r.medal ? '🏅 ' + esc(r.medalTxt) + ' — ' + esc(r.outTxt) : '대한민국 ' + esc(r.outTxt)) + '</div>' +
+    '<div class="tiny mt4" style="color:rgba(255,255,255,.72)">대회 성적 ' + esc(r.record) + ' · 조 ' + r.rank + '위 · 전력 ' + r.power + '</div></div>';
+  body += '<div class="sec-title"><span>경기 결과</span><span class="tiny">' + r.steps.length + '경기</span></div><div class="card tight">' + r.steps.map(ntStepRowHtml).join('') + '</div>';
+  body += '<div class="sec-title"><span>병역 특례</span></div><div class="fill">';
+  if (r.exemptNames && r.exemptNames.length) {
+    body += '<div class="small">' + esc(r.medalTxt) + ' 획득! 엔트리 내 미필 ' + r.exemptNames.length + '명 전원 <b>병역 특례(군필 처리)</b></div><div class="tiny mt4">' + esc(r.exemptNames.join(' · ')) + (r.exemptUserNames.length ? '<br><b>우리 구단:</b> ' + esc(r.exemptUserNames.join(' · ')) : '') + '</div>';
+  } else {
+    body += '<div class="small">' + (c.exempt === 'none' ? '이 대회는 병역 특례 대상이 아닙니다.' : esc(INTL_EXEMPT_TEXT[c.exempt]) + ' — 이번 대회에서는 병역 특례 대상이 없습니다.') + '</div>';
+  }
+  body += '</div>';
+  body += '<div class="kv mt8"><div class="k"><div class="lbl">구단 신임도</div><div class="val ' + (r.dT > 0 ? 'text-green' : r.dT < 0 ? 'text-red' : '') + '">' + (r.dT > 0 ? '+' : '') + r.dT + '</div></div>' +
+    '<div class="k"><div class="lbl">팬 여론</div><div class="val ' + (r.dF > 0 ? 'text-green' : r.dF < 0 ? 'text-red' : '') + '">' + (r.dF > 0 ? '+' : '') + r.dF + '</div></div>' +
+    '<div class="k"><div class="lbl">대표팀 감독</div><div class="val">' + (r.ntDecision === 'retain' ? '유지' : r.ntDecision === 'out' ? '교체' : '-') + '</div></div></div>';
+  body += '<div class="tiny mt8">기록 > 🇰🇷 국대 탭에서 국가대표팀 감독 커리어(대회·성적·메달)를 확인할 수 있습니다.</div>';
+  return { title: r.medal ? '🏅 ' + r.year + ' ' + r.name + ' ' + r.medalTxt : r.year + ' ' + r.name + ' 최종 결과', body: body, foot: '<button type="button" class="btn key" data-a="ntResultDone">확인</button>' };
+}
 
 /* ── 면담(1:1 대화) 모달 ── */
 function chatHtml(log) {
@@ -11855,7 +12844,14 @@ function handleCompStep(res) {
 var ACTIONS = {
   tab: function (ds) { UI.tab = ds.tab; uiSave(); render(); var v = $('view'); if (v) v.scrollTop = 0; },
   sub: function (ds) { UI.sub[ds.k] = ds.v; uiSave(); render(); },
-  closeModal: function () { closeModal(); render(); },
+  closeModal: function () {
+    var md = UI.modal;
+    var wasNtPending = md && (md.type === 'ntOffer' || md.type === 'ntRoster' || md.type === 'ntTour');
+    if (md && md.type === 'ntResult') { ntResultClose(); }
+    closeModal();
+    if (wasNtPending) intlMarkPendingDefer();
+    if (!intlTryResumePending()) render();
+  },
   clubFilt: function (ds) { UI.clubFilt = ds.v; uiSave(); render(); },
   goNews: function () { UI.tab = 'records'; UI.sub.records = 'news'; uiSave(); render(); },
   goOff: function () { UI.tab = 'ops'; UI.sub.ops = 'off'; uiSave(); render(); },
@@ -11952,17 +12948,20 @@ var ACTIONS = {
   },
   /* ─ 홈/시즌 ─ */
   sim1: function () {
+    if (intlForcePendingModal()) return;
     if (S.live) { toast('직접 지휘 중인 경기를 먼저 끝내 주세요'); return; }
     var res = simulateRounds(1);
     render();
     if (res.length) openModal({ type: 'simRes', modalTitle: '경기 결과', results: res, hideSummary: true });
   },
   simWeek: function () {
+    if (intlForcePendingModal()) return;
     if (S.live) { toast('직접 지휘 중인 경기를 먼저 끝내 주세요'); return; }
     var res = simulateRounds(6);
     render(); showSimModal('1주 진행', res);
   },
   simMonth: function () {
+    if (intlForcePendingModal()) return;
     if (S.live) { toast('직접 지휘 중인 경기를 먼저 끝내 주세요'); return; }
     var res = simulateRounds(24);
     render(); showSimModal('1개월 진행', res);
@@ -11983,10 +12982,12 @@ var ACTIONS = {
     UI.liveAuto = false; UI.liveShown = G.log.length; openLive();
   },
   poSim: function () {
+    if (intlForcePendingModal()) return;
     var res = poSimGame(); render();
     if (res) openModal({ type: 'simRes', modalTitle: '가을야구', results: [res], hideSummary: true });
   },
   poSimAll: function () {
+    if (intlForcePendingModal()) return;
     var list = poSimAll(); render();
     if (list.length) openModal({ type: 'simRes', modalTitle: '가을야구 전체 결과', results: list.slice(-20), hideSummary: true });
   },
@@ -12558,7 +13559,58 @@ var ACTIONS = {
     var rr = toggleDraft2Rule();
     render();
     toast('2차 드래프트 규칙: ' + (rr === 'biennial' ? '격년제(홀수해)' : '매 오프시즌'));
-  }
+  },
+  /* ─ 국가대표팀 · 국제대회 ─ */
+  ntAccept: function () {
+    var r = ntAcceptOffer();
+    if (r && r.err) { toast(r.err); return; }
+    render(); openModal({ type: 'ntRoster' });
+    toast('대한민국 국가대표팀 감독 수락 — 엔트리를 선발하세요');
+  },
+  ntDecline: function () {
+    var r = ntDeclineOffer();
+    if (r && r.err) { toast(r.err); return; }
+    closeModal(); render();
+    toast('국가대표팀 감독 오퍼를 고사했습니다');
+  },
+  ntAutoFill: function () {
+    var r = ntAutoRoster();
+    if (r && r.err) { toast(r.err); return; }
+    renderModal(); toast('AI 추천 선발로 엔트리를 채웠습니다');
+  },
+  ntRosterClear: function () { ntClearRoster(); renderModal(); },
+  ntRosterFilter: function (ds) { ntSetRosterFilter(ds.v); renderModal(); },
+  ntToggle: function (ds) {
+    var r = ntToggleRoster(ds.pid);
+    if (r && r.err) { toast(r.err); return; }
+    renderModal();
+  },
+  ntConfirmRoster: function () {
+    var r = ntConfirmRoster();
+    if (r && r.err) { toast(r.err); return; }
+    closeModal(); render();
+    toast(r.stage === 'tour' ? '대표팀 엔트리 확정 — 대회를 시작합니다' : '대표팀 엔트리 확정! 대회 시점에 대표팀 경기가 열립니다');
+    if (r.stage === 'tour') openModal({ type: 'ntTour' });
+  },
+  ntPlayOne: function () {
+    var r = ntPlayNext();
+    if (r && r.err) { toast(r.err); return; }
+    render();
+    if (r && r.done) openModal({ type: 'ntResult' }); else renderModal();
+  },
+  ntPlayAll: function () {
+    var r = ntSimAll();
+    if (r && r.err) { toast(r.err); return; }
+    render(); openModal({ type: 'ntResult' });
+  },
+  ntResultDone: function () {
+    ntResultClose(); closeModal(); render();
+  },
+  ntPendingOpen: function () {
+    if (!ntOpenPending()) { toast('진행할 국가대표팀 일정이 없습니다'); return; }
+    renderModal();
+  },
+  ntGo: function () { UI.tab = 'records'; UI.sub.records = 'intl'; uiSave(); render(); }
 };
 
 function handleAct(act, ds, ev) {
@@ -12999,6 +14051,18 @@ if (typeof globalThis !== 'undefined') {
     startSecondDraft: startSecondDraft, secondDraftDue: secondDraftDue, sdEligible: sdEligible, sdAutoProtect: sdAutoProtect, sdToggle: sdToggle,
     sdSubmitProtection: sdSubmitProtection, sdAvailable: sdAvailable, sdUserPick: sdUserPick, sdUserPass: sdUserPass, sdAutoProtected: sdAutoProtected,
     toggleDraft2Rule: toggleDraft2Rule,
+    /* 국가대표팀 · 국제대회 */
+    INTL_TOURS: INTL_TOURS, INTL_ORDER: INTL_ORDER, INTL_EXEMPT_TEXT: INTL_EXEMPT_TEXT,
+    intlState: intlState, intlDefaultState: intlDefaultState, intlTourDue: intlTourDue, intlTournamentsInYear: intlTournamentsInYear,
+    intlHostOf: intlHostOf, intlOpponentsOf: intlOpponentsOf, intlCredentialInfo: intlCredentialInfo, intlNextTournament: intlNextTournament,
+    intlAnnounce: intlAnnounce, intlOnRound: intlOnRound, intlOnSeasonEnded: intlOnSeasonEnded, intlOnSeasonStart: intlOnSeasonStart,
+    intlSetPending: intlSetPending, intlMarkPendingDefer: intlMarkPendingDefer, intlTryResumePending: intlTryResumePending,
+    ntAcceptOffer: ntAcceptOffer, ntDeclineOffer: ntDeclineOffer, ntRosterSummary: ntRosterSummary, ntRosterCandidates: ntRosterCandidates,
+    ntAutoRoster: ntAutoRoster, ntClearRoster: ntClearRoster, ntSetRosterFilter: ntSetRosterFilter, ntToggleRoster: ntToggleRoster,
+    ntConfirmRoster: ntConfirmRoster, intlAutoPickSquad: intlAutoPickSquad, intlSquadStrength: intlSquadStrength,
+    intlBuildTournament: intlBuildTournament, intlApplyExempt: intlApplyExempt, intlRunAiTournament: intlRunAiTournament,
+    ntPlayNext: ntPlayNext, ntSimAll: ntSimAll, ntResultClose: ntResultClose, ntOpenPending: ntOpenPending, intlForcePendingModal: intlForcePendingModal,
+    intlPosGroup: intlPosGroup, intlRosterPool: intlRosterPool, intlGroupDone: intlGroupDone,
     /* MLB 포스팅 */
     postingEligible: postingEligible, postingEligibleList: postingEligibleList, postingServiceYears: postingServiceYears,
     postingFeeManUsd: postingFeeManUsd, postingFeeEok: postingFeeEok, postingMlbValueManUsd: postingMlbValueManUsd,
