@@ -645,6 +645,7 @@ var UI_STATE_SS = 'fo_v1_ui';
 var _uiScrollTimer = null;
 function uiStateSnapshot() {
   return { tab: UI.tab, sub: UI.sub, editTeam: UI.editTeam || null, clubFilt: UI.clubFilt || null,
+           compFilter: UI.compFilter || null, draft2Filter: UI.draft2Filter || null,
            scroll: UI.scrollMem || {}, ts: Date.now(), v: 2 };
 }
 function uiSave() {
@@ -672,6 +673,8 @@ function uiLoad() {
     if (o.sub) UI.sub = o.sub || {};
     if (o.editTeam) UI.editTeam = o.editTeam;
     if (o.clubFilt) UI.clubFilt = o.clubFilt;
+    if (o.compFilter) UI.compFilter = o.compFilter;
+    if (o.draft2Filter) UI.draft2Filter = o.draft2Filter;
     UI.scrollMem = o.scroll || {};
     UI._pendingScroll = UI.scrollMem;   // 첫 render 에서 복원할 스크롤 표
     return true;
@@ -5763,6 +5766,8 @@ function prepareFA() {
   s.signed = {};
   s.extSigned = 0;
   s.userSigned = [];
+  /* 새 FA 시장 개설 — 지난 시즌 협상 결렬 쿨타임 초기화 */
+  s.cooled = {};
   var self = this;
   s.pool.forEach(function (pid) {
     var p = P.get(pid); if (!p) return;
@@ -5879,6 +5884,12 @@ function compAutoProtect() {
   var c = S.off.comp; if (!c || c.kind !== 'userSigns' || c.stage !== 'protect') return;
   var arr = c.elig.slice().sort(function (a, b) { return protectValue(P.get(b)) - protectValue(P.get(a)); });
   c.selected = arr.slice(0, c.protect);
+}
+function compClearProtect() {
+  /* 전체 해제 — 보호선수 20/25명을 처음부터 직접 고를 수 있게 비운다 */
+  var c = S.off.comp; if (!c || c.kind !== 'userSigns' || c.stage !== 'protect') return;
+  c.selected = [];
+  persist('off');
 }
 function compToggle(pid) {
   var c = S.off.comp; if (!c || c.kind !== 'userSigns' || c.stage !== 'protect') return;
@@ -7577,6 +7588,11 @@ function startSecondDraft() {
 function sdAutoProtect() {
   var d = S.off && S.off.draft2; if (!d || d.stage !== 'protect') return null;
   d.userSel = sdRecommend(S.league.userTeam); persist('off'); return d.userSel;
+}
+function sdClearProtect() {
+  /* 전체 해제 — 보호선수 35명을 처음부터 직접 고를 수 있게 비운다 */
+  var d = S.off && S.off.draft2; if (!d || d.stage !== 'protect') return null;
+  d.userSel = []; persist('off'); return d.userSel;
 }
 function sdToggle(pid) {
   var d = S.off && S.off.draft2; if (!d || d.stage !== 'protect') return null;
@@ -9358,6 +9374,27 @@ function meetStart(type, pid, extra) {
 }
 function meetClose() { M = null; }
 
+/* ── 협상 결렬 쿨타임 ──
+   · 오프시즌 FA(kind 'fa'): 결렬되면 S.off.fa.cooled[pid] 에 기록 — 이번 FA 시장에서는 재협상 불가.
+     다음 시즌 새 FA 시장 개설(prepareFA) 때 {}로 초기화된다.
+   · 정규시즌 비FA 다년계약(kind 'ext'): 결렬되면 p.extCooldown = { season, untilRound } — 12경기 뒤 재협상 가능.
+     시즌(league.year)이 바뀌면 자동 해제된다. */
+var EXT_COOLDOWN_ROUNDS = 12;
+function isFaCooled(pid) {
+  var fa = S.off && S.off.fa;
+  var c = fa && fa.cooled && fa.cooled[pid];
+  if (!c) return null;
+  if (c.season != null && S.league && c.season !== S.league.year) return null;
+  return c;
+}
+function extCooldownLeft(p) {
+  if (!p || !p.extCooldown) return 0;
+  var cd = p.extCooldown;
+  if (S.league && cd.season != null && cd.season !== S.league.year) return 0; /* 시즌이 바뀌면 자동 해제 */
+  var left = (cd.untilRound || 0) - ((S.league && S.league.round) || 0);
+  return left > 0 ? left : 0;
+}
+
 /* ── 1) 연봉·FA·외인·다년 계약 협상 ── */
 function isInUserLineup(p) {
   var cfg = S.teamCfg; if (!cfg || !cfg.lineup) return false;
@@ -9377,6 +9414,14 @@ function meetStartNeg(pid, kind) {
     mod: 0, feedback: null, resolved: null, result: null, extra: {}, counter: null
   };
   M = m;
+  /* 협상 결렬 쿨타임 가드 — FA 는 이번 시장 재협상 불가, 비FA 다년계약은 12경기 쿨타임 */
+  if (kind === 'fa' || kind === 'snt') {
+    if (isFaCooled(pid)) return meetErr(m, '협상 결렬 쿨타임 중인 선수입니다. 이번 FA 시장에서는 재협상할 수 없습니다.');
+  }
+  if (kind === 'ext') {
+    var cdLeft0 = extCooldownLeft(p);
+    if (cdLeft0 > 0) return meetErr(m, '다년계약 협상 결렬 쿨타임 중입니다. ' + cdLeft0 + '경기 후 재협상 가능합니다.');
+  }
   var ask;
   if (kind === 'fa' || kind === 'snt') {
     var a = userFAAsk(pid);
@@ -9726,6 +9771,18 @@ function meetBreakdown() {
     M.result = { kind: 'breakdown', text: '협상 결렬 — 연봉조정으로 ' + fmtMoney(ns) + ' · 1년 계약이 확정됐습니다. 선수 만족도가 크게 떨어졌습니다.' };
     if (S.off && S.off.negDone) S.off.negDone[p.id] = true;
     if (S.off && S.off.faLog) S.off.faLog.push({ kind: 'adjust', pid: p.id, text: p.name + ' 연봉조정(결렬): ' + fmtMoney(ns) });
+  } else if (M.kind === 'fa') {
+    /* 오프시즌 FA(원소속·FA 시장) 협상 결렬 — 이번 FA 시장 재협상 쿨타임 */
+    if (S.off && S.off.fa) {
+      S.off.fa.cooled = S.off.fa.cooled || {};
+      S.off.fa.cooled[p.id] = { season: S.league.year, origin: (p.team === S.league.userTeam ? 'own' : 'market') };
+    }
+    if (S.off && S.off.faLog) S.off.faLog.push({ kind: 'breakdown', pid: p.id, text: p.name + ' FA 협상 결렬 — 이번 FA 시장 재협상 불가(쿨타임)' });
+    M.result = { kind: 'breakdown', text: '협상 결렬 — 이번 FA 시장에서는 더 이상 재협상할 수 없습니다(쿨타임). 선수는 타 구단 오퍼를 기다립니다.' };
+  } else if (M.kind === 'ext') {
+    /* 정규시즌 비FA 다년계약 결렬 — 12경기(약 2주) 쿨타임 */
+    p.extCooldown = { season: S.league.year, untilRound: (S.league.round || 0) + EXT_COOLDOWN_ROUNDS };
+    M.result = { kind: 'breakdown', text: '협상 결렬 — 비FA 다년계약 면담은 ' + EXT_COOLDOWN_ROUNDS + '경기 후 재협상 가능합니다(쿨타임).' };
   } else {
     M.result = { kind: 'breakdown', text: '협상 결렬 — 선수는 시장(다른 구단)을 알아보겠다고 밝혔습니다.' };
   }
@@ -10485,6 +10542,29 @@ function posTag(p) {
 function noTag(p) {
   if (!p || p.no == null || p.no === '') return '';
   return '<span class="pno">#' + esc(String(p.no)) + '</span>';
+}
+/* ── 보호선수 명단 필터 (FA 보상 · 2차 드래프트 공용) ──
+   전역(UI.compFilter / UI.draft2Filter)에 상태를 두어 토글·스크롤·재렌더 후에도 필터가 유지된다. */
+var PROTECT_FILTERS = [['all', '전체'], ['l1', '1군'], ['l2', '2군'], ['P', '투수'], ['H', '타자'], ['on', '보호됨'], ['off', '제외됨']];
+function protectFilterMatch(f, p, isSel) {
+  if (!p) return false;
+  if (!f || f === 'all') return true;
+  if (f === 'l1') return p.lvl === 1;
+  if (f === 'l2') return p.lvl === 2;
+  if (f === 'P') return p.pos === 'P';
+  if (f === 'H') return p.pos !== 'P';
+  if (f === 'on') return !!isSel;
+  if (f === 'off') return !isSel;
+  return true;
+}
+function protectFilterChips(actName, cur) {
+  cur = cur || 'all';
+  return '<div class="seg wrap">' + PROTECT_FILTERS.map(function (x) {
+    return '<button type="button" class="chip' + (cur === x[0] ? ' on' : '') + '" data-a="' + actName + '" data-f="' + x[0] + '">' + x[1] + '</button>';
+  }).join('') + '</div>';
+}
+function protectLvlTag(p) {
+  return '<span class="tag ' + (p.lvl === 1 ? 'team' : 'ghost') + '">' + (p.lvl === 1 ? '1군' : '2군') + '</span>';
 }
 function ovrColor(o) { return o >= 74 ? 'text-amber' : o >= 64 ? '' : 'text-quiet'; }
 function playerRow(p, right) {
@@ -11502,19 +11582,24 @@ function renderOpsOff() {
     if (d2.stage === 'protect') {
       var need = Math.min(SD_PROTECT, d2.userElig.length);
       var selMap = {}; d2.userSel.forEach(function (id) { selMap[id] = 1; });
+      var d2filt = UI.draft2Filter || 'all';
       html += '<div class="card"><div class="flex between"><div><div class="h2">2차 드래프트 · 보호선수 35인 지정</div><div class="tiny mt4">보호선수 35명을 제외한 타 구단 선수를 지명할 수 있습니다. 입단 1년차(당해 신인)·육성·군보류·당해 FA·외국인은 자동 보호됩니다.</div></div>' +
         '<span class="tag amber">선택 ' + d2.userSel.length + ' / ' + need + '명</span></div>' +
-        '<div class="tiny mt4">대상 선수 ' + d2.userElig.length + '명 중 보호선수 ' + need + '명을 고르세요. 미보호 선수는 타 구단에 지명될 수 있습니다. 양도금은 1R 4억 · 2R 3억 · 3R 2억 · 4R↓ 1억.</div>' +
-        '<div class="row-actions mt8"><button type="button" class="btn" data-a="sdAuto">자동 추천으로 채우기</button><button type="button" class="btn key" data-a="sdSubmit"' + (d2.userSel.length === need ? '' : ' disabled') + '>보호선수 제출 → 지명 시작</button></div>' +
+        '<div class="tiny mt4">대상 선수 ' + d2.userElig.length + '명 중 보호선수 ' + need + '명을 고르세요. 미보호 선수는 타 구단에 지명될 수 있습니다. 양도금은 1R 4억 · 2R 3억 · 3R 2억 · 4R↓ 1억.<br>보호선수 명단에는 <b>1군·2군 정식 선수 전원</b>이 포함되며, <b>육성선수는 프로야구 규약상 보호선수 명단 대상에서 제외</b>됩니다.</div>' +
+        '<div class="row-actions mt8"><button type="button" class="btn" data-a="sdAuto">자동 추천으로 채우기</button><button type="button" class="btn" data-a="draft2Clear">전체 해제</button><button type="button" class="btn key" data-a="sdSubmit"' + (d2.userSel.length === need ? '' : ' disabled') + '>보호선수 제출 → 지명 시작</button></div>' +
         '<div class="tiny mt4">규칙: ' + (secondDraftRule() === 'biennial' ? '격년제 (홀수해 오프시즌 개최 · 실제 프로야구 규정)' : '매 오프시즌 개최 (테스트·연습용)') + ' <button type="button" class="chip" style="min-height:32px" data-a="toggleDraft2Rule">규칙 바꾸기</button></div></div>';
-      html += '<div class="sec-title"><span>보호선수 후보 ' + d2.userElig.length + '명</span><span class="tiny">누르면 보호/제외 전환</span></div><div class="card tight">';
-      d2.userElig.map(function (id) { return P.get(id); }).filter(function (p) { return !!p; })
-        .sort(function (a, b) { return protectValue(b) - protectValue(a); })
-        .forEach(function (p) {
-          html += '<div class="prow tap" data-a="sdToggle" data-pid="' + p.id + '">' + posTag(p) +
-            '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + ' ' + (selMap[p.id] ? '<span class="tag team">보호</span>' : '<span class="tag ghost">제외</span>') + '</div>' +
-            '<div class="pmeta">' + p.age + '세 · ' + (POS_LABEL[p.pos] || p.pos) + ' · ' + fmtMoney(p.sal) + ' · 종합 ' + ovr(p) + ' · 잠재 ' + p.pot + ' · 재직 ' + (p.tenure || 0) + '시즌</div></div></div>';
-        });
+      var d2Sorted = d2.userElig.map(function (id) { return P.get(id); }).filter(function (p) { return !!p; })
+        .sort(function (a, b) { return protectValue(b) - protectValue(a); });
+      var d2List = d2Sorted.filter(function (p) { return protectFilterMatch(d2filt, p, selMap[p.id]); });
+      html += '<div class="sec-title"><span>보호선수 후보 ' + d2List.length + ' / ' + d2.userElig.length + '명</span><span class="tiny">누르면 보호/제외 전환</span></div>';
+      html += protectFilterChips('draft2Filter', d2filt);
+      html += '<div class="card tight">';
+      if (!d2List.length) html += '<div class="small">이 필터에 해당하는 선수가 없습니다.</div>';
+      d2List.forEach(function (p) {
+        html += '<div class="prow tap" data-a="sdToggle" data-pid="' + p.id + '">' + posTag(p) +
+          '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + ' ' + protectLvlTag(p) + ' ' + (selMap[p.id] ? '<span class="tag team">보호</span>' : '<span class="tag ghost">제외</span>') + '</div>' +
+          '<div class="pmeta">' + p.age + '세 · ' + (POS_LABEL[p.pos] || p.pos) + ' · ' + fmtMoney(p.sal) + ' · 종합 ' + ovr(p) + ' · 잠재 ' + p.pot + ' · 재직 ' + (p.tenure || 0) + '시즌</div></div></div>';
+      });
       html += '</div>';
       return html;
     }
@@ -11591,13 +11676,14 @@ function renderOpsOff() {
       var p = P.get(n.pid); if (!p) return;
       var isDone = done[n.pid] || (fa.signed && fa.signed[n.pid]) || (S.off.faLog || []).some(function (l) { return l.pid === n.pid && (l.kind === 'adjust' || l.kind === 'stay' || l.kind === 'user'); });
       var fg = n.kind === 'fa' ? (faGradeOf(p) || '') : '';
+      var isCooled = n.kind === 'fa' && !!isFaCooled(p.id);
       var kindTag = n.kind === 'fa' ? '<span class="tag amber">FA' + (fg ? ' ' + fg + '등급' : '') + '</span>' : n.kind === 'foreign' ? '<span class="tag amber">' + (p.asia ? '아시아 재계약' : '외인 재계약') + '</span>' : '<span class="tag ghost">재계약(연봉조정 대상)</span>';
       var reasonTxt = n.kind === 'fa' ? faGradeReason(p) : '';
       var ruleTxt = (n.kind === 'fa' && fg) ? faRuleText(fg) : '';
       var extra = n.kind === 'fa' ? '<div class="tiny mt4">' + esc(reasonTxt) + (ruleTxt && reasonTxt.indexOf('보상만') < 0 ? ' → ' + esc(ruleTxt) : '') + ' · 전년도 연봉 ' + fmtMoney(p.prevSal) + '</div>' : '';
       html += '<div class="prow"><span class="pbadge" style="width:34px;height:34px;font-size:12px">' + esc(POS_SHORT[p.pos] || p.pos) + '</span>' +
         '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + ' ' + kindTag + '</div><div class="pmeta">' + p.age + '세 · 종합 ' + ovr(p) + ' · 성향 ' + PERS_LABEL[p.pers] + '</div>' + extra + '</div>' +
-        (isDone ? (n.kind === 'fa' && p.team === tid ? '<button type="button" class="btn sm" data-a="sntSellOpen" data-pid="' + p.id + '">S&amp;T 매각</button>' : '<span class="tag green">완료</span>') : '<button type="button" class="btn sm key" data-a="negMeet" data-pid="' + p.id + '" data-kind="' + n.kind + '">면담</button>') + '</div>';
+        (isDone ? (n.kind === 'fa' && p.team === tid ? '<button type="button" class="btn sm" data-a="sntSellOpen" data-pid="' + p.id + '">S&amp;T 매각</button>' : '<span class="tag green">완료</span>') : (isCooled ? '<span class="flex g4"><span class="tag red">결렬 쿨타임</span><button type="button" class="btn sm key" data-a="negMeet" data-pid="' + p.id + '" data-kind="' + n.kind + '" disabled>면담</button></span>' : '<button type="button" class="btn sm key" data-a="negMeet" data-pid="' + p.id + '" data-kind="' + n.kind + '">면담</button>')) + '</div>';
     });
     html += '</div>';
     // 외부 FA
@@ -11607,10 +11693,12 @@ function renderOpsOff() {
     if (!ext.length) html += '<div class="small">시장에 나온 FA가 없습니다.</div>';
     ext.forEach(function (pid) {
       var p = P.get(pid); var ask = userFAAsk(pid);
+      var cooled = !!isFaCooled(p.id);
+      var dis = (lg.phase !== 'fa' || cooled) ? ' disabled' : '';
       html += '<div class="prow"><span class="pbadge" style="width:34px;height:34px;font-size:12px">' + esc(POS_SHORT[p.pos] || p.pos) + '</span>' +
-        '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + ' <span class="tag amber">' + (faGradeOf(p) || 'C') + '등급</span>' + (p.foreign ? ' <span class="tag ghost">' + (p.asia ? '아시아' : '외인') + '</span>' : '') + '</div>' +
-        '<div class="pmeta">' + p.age + '세 · ' + (POS_LABEL[p.pos] || '') + ' · 종합 ' + ovr(p) + ' · ' + esc(teamShort(p.team)) + ' · 요구 ' + fmtMoney(ask.sal) + ' × ' + ask.yrs + '년' + (ask.bonus ? ' + 계약금 ' + fmtMoney(ask.bonus) : '') + '</div></div>' +
-        '<div class="flex g4"><button type="button" class="btn sm" data-a="negMeet" data-pid="' + p.id + '" data-kind="snt"' + (lg.phase !== 'fa' ? ' disabled' : '') + '>S&amp;T</button><button type="button" class="btn sm key" data-a="negMeet" data-pid="' + p.id + '" data-kind="fa"' + (lg.phase !== 'fa' ? ' disabled' : '') + '>협상</button></div></div>';
+        '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + ' <span class="tag amber">' + (faGradeOf(p) || 'C') + '등급</span>' + (p.foreign ? ' <span class="tag ghost">' + (p.asia ? '아시아' : '외인') + '</span>' : '') + (cooled ? ' <span class="tag red">결렬 쿨타임</span>' : '') + '</div>' +
+        '<div class="pmeta">' + p.age + '세 · ' + (POS_LABEL[p.pos] || '') + ' · 종합 ' + ovr(p) + ' · ' + esc(teamShort(p.team)) + ' · 요구 ' + fmtMoney(ask.sal) + ' × ' + ask.yrs + '년' + (ask.bonus ? ' + 계약금 ' + fmtMoney(ask.bonus) : '') + (cooled ? ' · 이번 FA 시장 재협상 불가' : '') + '</div></div>' +
+        '<div class="flex g4"><button type="button" class="btn sm" data-a="negMeet" data-pid="' + p.id + '" data-kind="snt"' + dis + '>S&amp;T</button><button type="button" class="btn sm key" data-a="negMeet" data-pid="' + p.id + '" data-kind="fa"' + dis + '>협상</button></div></div>';
     });
     html += '</div>';
     if (S.off.faLog && S.off.faLog.length) {
@@ -11806,10 +11894,13 @@ function modalPlayer(m) {
     if (S.league.phase === 'fa' && inNeg && !negDone && !signedNow && !(S.off.faLog || []).some(function (l) { return l.pid === p.id && (l.kind === 'adjust' || l.kind === 'user'); })) {
       var nk = 'resign';
       (S.off.neg || []).forEach(function (n) { if (n.pid === p.id) nk = n.kind; });
-      acts.push('<button type="button" class="btn key" data-a="negMeet" data-pid="' + p.id + '" data-kind="' + nk + '">재계약 면담</button>');
+      if (nk === 'fa' && isFaCooled(p.id)) acts.push('<button type="button" class="btn key" data-a="negMeet" data-pid="' + p.id + '" data-kind="' + nk + '" disabled>재계약 면담 (협상 결렬 쿨타임 중)</button><span class="tag red">결렬 쿨타임</span>');
+      else acts.push('<button type="button" class="btn key" data-a="negMeet" data-pid="' + p.id + '" data-kind="' + nk + '">재계약 면담</button>');
     }
     if (!p.foster && !p.asia && (S.league.phase === 'regular' || S.league.phase === 'postseason' || S.league.phase === 'awards') && p.yrs >= 1) {
-      acts.push('<button type="button" class="btn" data-a="meetExt" data-pid="' + p.id + '">다년계약 면담</button>');
+      var cdLeft = extCooldownLeft(p);
+      if (cdLeft > 0) acts.push('<button type="button" class="btn" data-a="meetExt" data-pid="' + p.id + '" disabled>다년계약 면담 (' + cdLeft + '경기 후 재협상 가능)</button><span class="tag red">결렬 쿨타임</span>');
+      else acts.push('<button type="button" class="btn" data-a="meetExt" data-pid="' + p.id + '">다년계약 면담</button>');
     }
     if (eligibleForMilitary(p)) acts.push('<button type="button" class="btn" data-a="meetMil" data-pid="' + p.id + '">군입대 면담</button>');
     if (eligibleForRetireTalk(p)) acts.push('<button type="button" class="btn" data-a="meetRetire" data-pid="' + p.id + '">은퇴 권유 면담</button>');
@@ -11822,7 +11913,8 @@ function modalPlayer(m) {
     }
   }
   if (!mine && (S.league.phase === 'fa') && remainingFAPool().indexOf(p.id) >= 0) {
-    acts.push('<button type="button" class="btn key" data-a="negMeet" data-pid="' + p.id + '" data-kind="fa">FA 협상 면담</button>');
+    if (isFaCooled(p.id)) acts.push('<button type="button" class="btn key" data-a="negMeet" data-pid="' + p.id + '" data-kind="fa" disabled>FA 협상 면담 (협상 결렬 쿨타임 중)</button><span class="tag red">결렬 쿨타임</span>');
+    else acts.push('<button type="button" class="btn key" data-a="negMeet" data-pid="' + p.id + '" data-kind="fa">FA 협상 면담</button>');
   }
   if (acts.length) body += '<div class="row-actions mt12">' + acts.join('') + '</div>';
   return { title: '선수 상세', body: body, foot: '<button type="button" class="btn" data-a="closeModal">닫기</button>' };
@@ -12224,7 +12316,7 @@ function modalSntDeal() {
       });
       if (unSignedMine.length) {
         body += '<div class="fill mt8" style="background:var(--fill2)"><div class="tiny">우리 팀 미계약 FA를 카드로 쓰려면 먼저 잔류 계약을 맺어야 합니다:</div><div class="flex wrap g6 mt4">' +
-          unSignedMine.map(function (n) { var mp = P.get(n.pid); return '<button type="button" class="chip" data-a="negMeet" data-pid="' + mp.id + '" data-kind="fa">' + esc(mp.name) + ' 먼저 잔류계약</button>'; }).join('') +
+          unSignedMine.map(function (n) { var mp = P.get(n.pid); return isFaCooled(mp.id) ? '<button type="button" class="chip" disabled>' + esc(mp.name) + ' 협상 결렬 쿨타임 중</button>' : '<button type="button" class="chip" data-a="negMeet" data-pid="' + mp.id + '" data-kind="fa">' + esc(mp.name) + ' 먼저 잔류계약</button>'; }).join('') +
           '</div></div>';
       }
     }
@@ -12271,15 +12363,21 @@ function modalComp() {
     if (c.stage === 'protect') {
       var sel = {}; c.selected.forEach(function (id) { sel[id] = 1; });
       var rule = FA_COMP[c.grade];
+      var cfilt = UI.compFilter || 'all';
       var body = '<div class="small">' + esc(faP.name) + '(' + c.grade + '등급)을(를) ' + esc(teamFullName(c.fromTeam)) + '에서 영입합니다. 원소속 구단에 보상이 필요합니다.</div>' +
         '<div class="fill mt8"><div class="small b">보호선수 ' + c.protect + '명을 선택해 제출하세요. (' + c.selected.length + ' / ' + c.protect + ')</div>' +
-        '<div class="tiny mt4">보호명단 외 선수 중 1명을 상대 구단이 보상선수로 데려가며, 함께 전년도 연봉의 ' + Math.round(rule.playerCash * 100) + '%(' + fmtMoney(round1((faP.prevSal || faP.sal) * rule.playerCash)) + ')를 현금 보상으로 지급합니다. 상대가 보상선수를 포기하면 ' + Math.round(rule.cashOnly * 100) + '%(' + fmtMoney(round1((faP.prevSal || faP.sal) * rule.cashOnly)) + ')만 지급합니다.<br>외국인·아시아쿼터·군보류·당해 연도 FA는 보호명단/보상 대상에서 제외됩니다.</div></div>';
-      body += '<div class="row-actions mt8"><button type="button" class="btn" data-a="compAuto">자동 추천으로 채우기</button></div>';
-      body += '<div class="sec-title">보호선수 후보 ' + c.elig.length + '명</div><div class="card tight">';
-      c.elig.slice().sort(function (a, b) { return protectValue(P.get(b)) - protectValue(P.get(a)); }).forEach(function (id) {
+        '<div class="tiny mt4">보호명단 외 선수 중 1명을 상대 구단이 보상선수로 데려가며, 함께 전년도 연봉의 ' + Math.round(rule.playerCash * 100) + '%(' + fmtMoney(round1((faP.prevSal || faP.sal) * rule.playerCash)) + ')를 현금 보상으로 지급합니다. 상대가 보상선수를 포기하면 ' + Math.round(rule.cashOnly * 100) + '%(' + fmtMoney(round1((faP.prevSal || faP.sal) * rule.cashOnly)) + ')만 지급합니다.<br>외국인·아시아쿼터·군보류·당해 연도 FA는 보호명단/보상 대상에서 제외됩니다. 보호 대상은 <b>1군·2군 정식 선수 전원</b>이며, <b>육성선수는 프로야구 규약상 보호선수 명단에서 제외</b>됩니다.</div></div>';
+      body += '<div class="row-actions mt8"><button type="button" class="btn" data-a="compAuto">자동 추천으로 채우기</button><button type="button" class="btn" data-a="compClear">전체 해제</button></div>';
+      var eligSorted = c.elig.slice().sort(function (a, b) { return protectValue(P.get(b)) - protectValue(P.get(a)); });
+      var filtList = eligSorted.filter(function (id) { var p = P.get(id); return protectFilterMatch(cfilt, p, sel[id]); });
+      body += '<div class="sec-title"><span>보호선수 후보 ' + filtList.length + ' / ' + c.elig.length + '명</span><span class="tiny">누르면 보호/제외 전환</span></div>';
+      body += protectFilterChips('compFilter', cfilt);
+      if (!filtList.length) body += '<div class="card tight"><div class="small">이 필터에 해당하는 선수가 없습니다.</div></div>';
+      body += '<div class="card tight">';
+      filtList.forEach(function (id) {
         var p = P.get(id); if (!p) return;
         body += '<div class="prow tap" data-a="compToggle" data-pid="' + id + '">' + posTag(p) +
-          '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + '</div><div class="pmeta">' + p.age + '세 · ' + (POS_LABEL[p.pos] || '') + ' · ' + fmtMoney(p.sal) + ' · ' + contractShortText(p) + ' · 종합 ' + ovr(p) + ' · 잠재 ' + p.pot + '</div></div>' +
+          '<div class="grow"><div class="pname">' + noTag(p) + esc(p.name) + ' ' + protectLvlTag(p) + '</div><div class="pmeta">' + p.age + '세 · ' + (POS_LABEL[p.pos] || '') + ' · ' + fmtMoney(p.sal) + ' · ' + contractShortText(p) + ' · 종합 ' + ovr(p) + ' · 잠재 ' + p.pot + '</div></div>' +
           (sel[id] ? '<span class="tag team">보호</span>' : '<span class="tag ghost">제외</span>') + '</div>';
       });
       body += '</div>';
@@ -13077,11 +13175,20 @@ var ACTIONS = {
     var px = P.get(ds.pid);
     /* 아시아쿼터는 프로야구 규정상 1년 단년 고정 — 다년계약 면담을 열지 않는다 */
     if (px && px.foreign && px.asia) { toast('아시아쿼터 선수는 프로야구 규정상 1년 단년 계약만 가능합니다'); return; }
+    /* 비FA 다년계약 협상 결렬 쿨타임 — 남은 경기 수 안내 후 모달을 열지 않는다 */
+    var cdLeft = extCooldownLeft(px);
+    if (cdLeft > 0) { toast('다년계약 협상 결렬 쿨타임 중 — ' + cdLeft + '경기 후 재협상 가능합니다'); return; }
     closeModal(); meetStart('neg', ds.pid, { kind: 'ext' }); openModal({ type: 'meet' });
   },
   meetMil: function (ds) { closeModal(); meetStart('military', ds.pid); openModal({ type: 'meet' }); },
   meetRetire: function (ds) { closeModal(); meetStart('retire', ds.pid); openModal({ type: 'meet' }); },
   negMeet: function (ds) {
+    /* FA 협상 결렬 쿨타임 가드 — 토스트로 안내하고 모달을 열지 않는다 */
+    var kindG = ds.kind || 'resign';
+    if ((kindG === 'fa' || kindG === 'snt') && isFaCooled(ds.pid)) {
+      toast('협상 결렬 쿨타임 중인 선수입니다 — 이번 FA 시장에서는 재협상할 수 없습니다');
+      return;
+    }
     closeModal();
     if (ds.kind === 'snt') {
       var p = P.get(ds.pid);
@@ -13456,6 +13563,8 @@ var ACTIONS = {
   /* ─ FA 보상 · 드래프트 · 마감 ─ */
   compToggle: function (ds) { compToggle(ds.pid); renderModal(); },
   compAuto: function () { compAutoProtect(); renderModal(); },
+  compClear: function () { compClearProtect(); renderModal(); toast('보호선수 선택을 모두 해제했습니다'); },
+  compFilter: function (ds) { UI.compFilter = ds.f || 'all'; uiSave(); renderModal(); },
   compSubmit: function () { var r = compSubmitProtection(); if (r && r.err) { toast(r.err); return; } renderModal(); },
   sntOpenDeal: function () { closeModal(); openModal({ type: 'sntDeal' }); },
   sntSellOpen: function (ds) { closeModal(); sntSellInit(ds.pid); openModal({ type: 'sntDeal' }); },
@@ -13515,6 +13624,8 @@ var ACTIONS = {
   },
   /* ─ 2차 드래프트 ─ */
   sdAuto: function () { sdAutoProtect(); render(); toast('자동 추천으로 보호선수 35명을 채웠습니다'); },
+  draft2Clear: function () { sdClearProtect(); render(); toast('보호선수 선택을 모두 해제했습니다'); },
+  draft2Filter: function (ds) { UI.draft2Filter = ds.f || 'all'; uiSave(); render(); },
   sdToggle: function (ds) { sdToggle(ds.pid); render(); },
   sdSubmit: function () {
     var r = sdSubmitProtection();
@@ -14009,7 +14120,9 @@ if (typeof globalThis !== 'undefined') {
     tradeTalkStart: tradeTalkStart, tradeTalkSubmit: tradeTalkSubmit, tradeTalkToggle: tradeTalkToggle, tradeTalkAddAsk: tradeTalkAddAsk,
     getTR: function () { return TR; }, getDraft: function () { return S.off && S.off.draft ? S.off.draft : null; },
     aiSignStep: aiSignStep, startUserSignComp: startUserSignComp,
-    compSubmitProtection: compSubmitProtection, compConfirm: compConfirm, compAutoProtect: compAutoProtect, compToggle: compToggle,
+    compSubmitProtection: compSubmitProtection, compConfirm: compConfirm, compAutoProtect: compAutoProtect, compToggle: compToggle, compClearProtect: compClearProtect,
+    isFaCooled: isFaCooled, extCooldownLeft: extCooldownLeft, EXT_COOLDOWN_ROUNDS: EXT_COOLDOWN_ROUNDS,
+    protectFilterMatch: protectFilterMatch, protectFilterChips: protectFilterChips,
     openNextSeason: openNextSeason, progressPlayer: progressPlayer,
     meetStart: meetStart, meetNegOffer: meetNegOffer, meetNegSubmit: meetNegSubmit, meetNegAcceptCounter: meetNegAcceptCounter,
     meetNegPersuade: meetNegPersuade, meetMilitaryChoose: meetMilitaryChoose, meetRoleChoose: meetRoleChoose,
@@ -14048,7 +14161,7 @@ if (typeof globalThis !== 'undefined') {
     recordLegendOnRetire: recordLegendOnRetire, confirmRetireNumber: confirmRetireNumber, skipRetireNumber: skipRetireNumber,
     cbtAddCheck: cbtAddCheck, resolveUnsignedFA: resolveUnsignedFA,
     assignSeasonGoals: assignSeasonGoals, goalLabel: goalLabel, teamPowerScore: teamPowerScore, checkGmDismissal: checkGmDismissal, acceptJobOffer: acceptJobOffer,
-    startSecondDraft: startSecondDraft, secondDraftDue: secondDraftDue, sdEligible: sdEligible, sdAutoProtect: sdAutoProtect, sdToggle: sdToggle,
+    startSecondDraft: startSecondDraft, secondDraftDue: secondDraftDue, sdEligible: sdEligible, sdAutoProtect: sdAutoProtect, sdToggle: sdToggle, sdClearProtect: sdClearProtect,
     sdSubmitProtection: sdSubmitProtection, sdAvailable: sdAvailable, sdUserPick: sdUserPick, sdUserPass: sdUserPass, sdAutoProtected: sdAutoProtected,
     toggleDraft2Rule: toggleDraft2Rule,
     /* 국가대표팀 · 국제대회 */
